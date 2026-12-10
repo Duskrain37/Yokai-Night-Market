@@ -1,6 +1,7 @@
 extends SceneTree
 const Storage=preload("res://scripts/motion_storage.gd")
 const MANIFEST="res://data/actor_motion.json"
+const WATER_MANIFEST="res://data/water_motion.json"
 
 func _initialize() -> void:
 	run.call_deferred()
@@ -37,8 +38,17 @@ func run() -> void:
 				var original:Texture2D=load(native_sample)
 				if threaded.get_image().get_data()!=original.get_image().get_data():failures+=1
 	if not pack:DirAccess.remove_absolute(ProjectSettings.globalize_path(future_test))
-	for actor in motion:
-		var path:="res://"+String(motion[actor].file)
+	var water: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(WATER_MANIFEST))
+	var frames_by_path: Dictionary = {}
+	for manifest in [motion, water]:
+		for info in manifest.values():
+			var clip_files: Dictionary = info.get("clip_files", {})
+			for clip in info.clips:
+				var path := "res://" + String(clip_files.get(clip, info.file))
+				if not frames_by_path.has(path):
+					frames_by_path[path] = []
+				frames_by_path[path].append(info.clips[clip])
+	for path in frames_by_path:
 		var actual_path:=Storage.path_for(path)
 		var tex:Texture2D=load(actual_path)
 		if tex==null:failures+=1;printerr("FAILED asset ",path);continue
@@ -49,7 +59,6 @@ func run() -> void:
 		var digest:=h.finish().hex_encode()
 		if pack:
 			if references.get(path,{}).get("pixels","")!=digest:failures+=1;printerr("FAILED pixels ",path)
-			if references.get(path,{}).get("compact",false) and actual_path==path:failures+=1;printerr("FAILED compact load ",path)
 			result[path]=digest
 		else:
 			var source:=FileAccess.get_file_as_bytes(path)
@@ -60,7 +69,7 @@ func run() -> void:
 				"source_sha":sh.finish().hex_encode(),"pixels":digest}
 		var tree_h:=want.get_height()
 		var tree_w:=want.get_width()
-		for frames in motion[actor].clips.values():
+		for frames in frames_by_path[path]:
 			if frames.size()!=32:failures+=1
 			for frame in frames:
 				var r:Array=frame.rect

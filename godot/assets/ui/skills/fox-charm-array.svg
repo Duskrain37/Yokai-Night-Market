@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <radialGradient id="lacquer" cx="50%" cy="60%" r="62%">
+      <stop stop-color="#7d2d35"/>
+      <stop offset="1" stop-color="#271723"/>
+    </radialGradient>
+    <linearGradient id="flame" x1="0" y1="1" x2="0" y2="0">
+      <stop stop-color="#9c4238"/>
+      <stop offset=".58" stop-color="#ea7544"/>
+      <stop offset="1" stop-color="#ffd88f"/>
+    </linearGradient>
+    <path id="tail" d="M128 165c-17-20-19-45-7-65 8-15 12-26 8-45 23 19 23 43 12 63-5 10-10 20-13 47Z"/>
+  </defs>
+  <circle cx="128" cy="128" r="120" fill="url(#lacquer)" stroke="#332219" stroke-width="8"/>
+  <circle cx="128" cy="128" r="116" fill="none" stroke="#e7af71" stroke-width="5"/>
+  <circle cx="128" cy="128" r="105" fill="none" stroke="#b35e55" stroke-width="2"/>
+  <path d="m128 29 99 100-99 100-99-100Z" fill="none" stroke="#e98c7a" stroke-width="2" opacity=".44"/>
+  <g fill="url(#flame)" stroke="#572c31" stroke-width="3">
+    <use xlink:href="#tail" transform="rotate(-57 128 164)"/>
+    <use xlink:href="#tail" transform="rotate(57 128 164)"/>
+    <use xlink:href="#tail" transform="rotate(-42 128 164)"/>
+    <use xlink:href="#tail" transform="rotate(42 128 164)"/>
+    <use xlink:href="#tail" transform="rotate(-29 128 164)"/>
+    <use xlink:href="#tail" transform="rotate(29 128 164)"/>
+    <use xlink:href="#tail" transform="rotate(-15 128 164)"/>
+    <use xlink:href="#tail" transform="rotate(15 128 164)"/>
+    <use xlink:href="#tail" transform="translate(0 -5)"/>
+  </g>
+  <path d="m85 107 35 22h16l35-22-8 42 14 16-33 28-16 17-16-17-33-28 14-16Z" fill="#54283a" stroke="#ec9f61" stroke-width="5" stroke-linejoin="round"/>
+  <path d="m92 159 29 7-8 10-15-7Zm72 0-29 7 8 10 15-7Z" fill="#ffced6" stroke="#a94767" stroke-width="3"/>
+  <path d="m128 134 7 12-7 12-7-12Zm0 49 5 5-5 6-5-6Z" fill="#f4bc83"/>
+  <g fill="#ffc99a">
+    <path d="m128 27 4 8 8 4-8 4-4 8-4-8-8-4 8-4Z"/>
+    <path d="m42 173 4 6 6 4-6 3-4 7-3-7-7-3 7-4Zm172 0 3 6 7 4-7 3-3 7-4-7-6-3 6-4Z"/>
+  </g>
+</svg>

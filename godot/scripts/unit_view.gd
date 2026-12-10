@@ -6,6 +6,13 @@ extends Node2D
 const PlantRegions = preload("res://scripts/plant_regions.gd")
 
 const ActorFrames = preload("res://scripts/actor_frames.gd")
+const SimingVisuals = preload("res://scripts/siming_visuals.gd")
+const DuoVisuals = preload("res://scripts/ultimate_duo_visuals.gd")
+const ProjectileArt = preload("res://scripts/battle_projectile_view.gd")
+const BattleStamps = preload("res://scripts/battle_stamps.gd")
+const GLOW_CELL := Vector2(64, 64)
+var _shadow_stamps := BattleStamps.new()
+var _dust_stamps := BattleStamps.new()
 var _feedback = preload("res://scripts/combat_feedback_view.gd").new()
 var _actor_frames = ActorFrames.new()
 var _effect_frames = ActorFrames.new()
@@ -24,22 +31,36 @@ var _cache_clock := 0.0
 var _armor_atlas: Dictionary = {}
 var _evolve_textures: Dictionary = {}
 var _growth_textures: Dictionary = {}
+var _upgrade_prices: Dictionary = {}
 var _guest_gear: Dictionary = {}
 var _face_pins: Dictionary = {}
 var _profile_armor: Dictionary = {}
 var _numbers_layer: Node2D
+var _projectiles: ProjectileArt.Batch
 var _cloud_veil: Texture2D
+var _water_contact: Texture2D
+var _glow_sheet: Texture2D
+var _fox_mark_sheet: Texture2D
+var _desktop_drawing := not OS.has_feature("android") and not "--mobile" in OS.get_cmdline_user_args()
 var _chapter_frames = ActorFrames.new()
 
 
 func _ready() -> void:
 	z_index = 10
+	_projectiles = ProjectileArt.Batch.new()
+	_projectiles.name = "Projectiles"
+	add_child(_projectiles)
 	if ResourceLoader.exists("res://assets/scenery/cloud-veil.png"):_cloud_veil=load("res://assets/scenery/cloud-veil.png")
 	_numbers_layer=Node2D.new()
 	_numbers_layer.name="CombatNumbers"
 	_numbers_layer.z_index=30
 	add_child(_numbers_layer)
 	_numbers_layer.draw.connect(_draw_vital_numbers.bind(_numbers_layer))
+	if _desktop_drawing:
+		_glow_sheet = load("res://assets/sprites/animation/unit-glow.webp")
+		_fox_mark_sheet = DuoVisuals.mark_atlas()
+		for frames in [_actor_frames, _chapter_frames, _effect_frames, _buff_frames]:
+			frames.direct_rects = true
 	_actor_frames.load_sheets()
 	_chapter_frames.load_sheets("v070-")
 	_effect_frames.load_sheets("v05")
@@ -109,8 +130,6 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	if sim != null and sim.visual_hold:
-		return
 	_time += delta
 	_cache_clock+=delta
 	if _cache_clock>=3.0:
@@ -204,10 +223,19 @@ func _draw() -> void:
 		_draw_plant(plant, cell_h)
 		if not plant.dead and sim.v072.nourished(plant): _draw_moistened(plant,cell_h)
 	_draw_cloud_veils()
+	DuoVisuals.links(self, sim)
 	var ordered = sim.zombies.duplicate()
 	ordered.sort_custom(_zombie_sort)
+	var cloud_state: Dictionary = sim.chapter.lift_state(sim.time) if _cloud_veil != null \
+		and sim.level.get("map", "") == "sky" else {}
 	for z in ordered:
-		if z.boss_role=="" and z.carrier_uid.is_empty():_draw_zombie(z, cell_h)
+		if z.boss_role=="" and z.carrier_uid.is_empty():
+			_draw_zombie(z, cell_h)
+			if not cloud_state.is_empty():
+				_draw_guest_cloud_contact(z, cell_h, cloud_state)
+		elif z.boss_role == "body" and z.fox_linked and z.alive() and sim.fox.canonical_target(z) == z:
+			_draw_fox_mark(z, _zombie_foot(z, cell_h) - Vector2(0, _zombie_height(z, cell_h) + 28))
+	DuoVisuals.spirits(self, sim)
 	_draw_armor_falls()
 	_draw_shots()
 	_draw_orchid_drops()
@@ -218,7 +246,7 @@ func _draw() -> void:
 	# Interaction markers are painted after every actor, matching their highest hit priority.
 	for plant in sim.plants:
 		if not plant.dead:
-			_draw_upgrade_dot(plant, _plant_foot(plant, cell_h), PlantRegions.height(plant, sim.rows))
+			_draw_upgrade_dot(plant)
 			_draw_active_skill(plant)
 
 
@@ -247,21 +275,19 @@ static func _zombie_sort(a, b) -> bool:
 
 
 func _draw_shadows(cell_h: float) -> void:
+	_shadow_stamps.begin(sim.plants.size() + sim.zombies.size())
 	for plant in sim.plants:
-		if not sim.plant_on_stage(plant):
+		if plant.dead or not sim.plant_on_stage(plant) or sim.plant_water_depth(plant) > 0.01:
 			continue
 		var foot = _plant_foot(plant, cell_h)
 		var width = 30.0 if not plant.is_lily else 40.0
-		draw_set_transform(foot, 0.0, Vector2(1.0, 0.34))
-		draw_circle(Vector2.ZERO, width, Color(0, 0, 0, 0.28))
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		_shadow_stamps.stamp(foot, Vector2(2.0, 0.68) * width, Color(0, 0, 0, 0.28))
 	for z in sim.zombies:
-		if z.dead or z.boss_role!="":
+		if z.dead or z.boss_role!="" or z.water_entered:
 			continue
-		var height = _zombie_height(z, cell_h)
-		draw_set_transform(_zombie_foot(z, cell_h), 0.0, Vector2(1.0, 0.3))
-		draw_circle(Vector2.ZERO, 18.0 + height * 0.16, Color(0, 0, 0, 0.3))
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		var height := _zombie_height(z, cell_h)
+		_shadow_stamps.stamp(_zombie_foot(z, cell_h), Vector2(2.0, 0.6) * (18.0 + height * 0.16), Color(0, 0, 0, 0.3))
+	_shadow_stamps.draw(self)
 
 
 ## 平面坐标 → 屏幕坐标：单位站在台面上，位置与大小都随深度变。
@@ -282,6 +308,10 @@ func _zombie_height(z: Sim.Zombie, cell_h: float) -> float:
 func _draw_plant(plant: Sim.Plant, cell_h: float) -> void:
 	if plant.dead:
 		return
+	var water_depth := sim.plant_water_depth(plant)
+	if water_depth > 0.01:
+		_draw_submerged_plant(plant, cell_h, water_depth)
+		return
 	if plant.transplant_progress<1:
 		var progress: float=plant.transplant_progress
 		var clip: String="pickup" if progress<.22 else ("walk" if progress<.75 else "land")
@@ -294,6 +324,7 @@ func _draw_plant(plant: Sim.Plant, cell_h: float) -> void:
 	var foot = _plant_foot(plant, cell_h)
 	var height = float(plant.def.get("sprite_h", 92)) * Geo.unit_scale(sim.rows) \
 		* Geo.scale_at_flat(plant.pos, sim.rows)
+	var fox: bool = plant.type == "ultimate-cat"
 	if plant.type=="year-banyan":
 		var phase_growth:=clampf((sim.time-plant.growth_at)/.8,0,1)
 		height*=1.0+.035*(maxi(0,plant.growth_steps-1)+(phase_growth if plant.growth_steps>0 else 0.0))
@@ -320,11 +351,15 @@ func _draw_plant(plant: Sim.Plant, cell_h: float) -> void:
 		squash = Vector2(1.0 + plant.pulse * 0.06, 1.0 - plant.pulse * 0.05)
 	if plant.charge > 0.01:
 		squash = Vector2(1.0 - plant.charge * 0.05, 1.0 + plant.charge * 0.07)
-	# 特殊一击（例如签筒的双倍签）：一圈金色冲击 + 短暂透亮
+	# 射击时显示源头的亮火。子弹、香珠与绽放纹样合用一页图集。
 	var special = plant.recoil > 0.55 or plant.pulse > 0.85
-	if special:
-		var k = clampf(maxf(plant.recoil, plant.pulse), 0.0, 1.0)
-		_draw_burst(foot + Vector2(0, -height * 0.55), height * (0.5 + k * 0.5), k)
+	if special and not plant.is_ultimate:
+		var k := clampf(maxf(plant.recoil, plant.pulse), 0.0, 1.0)
+		var muzzle := ProjectileArt.SOURCE.has(plant.type) and plant.type != "vow-toad"
+		var at: Vector2 = foot + Vector2(height * .28 if muzzle else 0.0, -height * .48)
+		var span := Vector2(73, 49) * (.70 + k * .37)
+		ProjectileArt.paint(self, ProjectileArt.MUZZLE if muzzle else ProjectileArt.BURST, at, span,
+			0.0, Color(1.0, .95, .75, k * .72))
 	# 残血：打蔫、偏暗、身上开裂
 	var hp_ratio = clampf(plant.hp / maxf(1.0, plant.max_hp), 0.0, 1.0)
 	var tint = Color(1, 1, 1, 1)
@@ -351,6 +386,18 @@ func _draw_plant(plant: Sim.Plant, cell_h: float) -> void:
 			Color(glow.r, glow.g, glow.b, strength))
 	if cap.a > 0.0:
 		_draw_capstone_ring(foot, height, cap)
+	if plant.type == "ultimate-shooter":
+		var turn: float = 0.0 if SimingVisuals.Art.reduced_motion else _time * .35
+		SimingVisuals.seal(self, foot, height * .54, .40, turn)
+		SimingVisuals.feed(self, foot, height, sim.time - plant.action_at, plant.skill_shots_left > 0)
+	elif plant.type in ["ultimate-cat", "ultimate-lantern"]:
+		DuoVisuals.ground(self, foot, height, plant.type == "ultimate-cat", sim.lantern_realm_tier, sim.time)
+	if plant.type in ["lantern", "ultimate-lantern", "wish-till", "year-banyan", "cash-pod"]:
+		var elapsed: float = sim.time - plant.action_at
+		if elapsed >= 0.0 and elapsed < .58:
+			var lit := 1.0 - elapsed / .58
+			ProjectileArt.paint(self, ProjectileArt.BURST, foot + Vector2(0.0, -height * (.50 + elapsed * .27)),
+				Vector2(96.0, 71.0) * (1.0 - lit * .32), 0.0, Color(1, .87, .51, lit * .79))
 	if sim.time < plant.ward_until:
 		var center = foot - Vector2(0, height * 0.47)
 		var pulse = 0.55 + sin(_time * 7.0) * 0.13
@@ -381,6 +428,8 @@ func _draw_plant(plant: Sim.Plant, cell_h: float) -> void:
 				target_foot.x < foot.x, tint):
 			return
 	_draw_shell(plant, foot, height, false)
+	if fox:
+		DuoVisuals.attached_tails(self, plant, foot, height, sim.rows, sim.time, tint)
 	var drawn = false
 	if plant.type != "mushroom" or plant.armed:
 		var actor = String(plant.type)
@@ -413,6 +462,22 @@ func _draw_plant(plant: Sim.Plant, cell_h: float) -> void:
 		elif plant.type == "ember-cicada":
 			var pose := ember_pose(plant)
 			drawn = _actor_frames.draw_pose(self, actor, pose.clip, pose.frame, foot, height, false, tint)
+		elif plant.type == "ultimate-shooter":
+			var attack_duration := minf(.50, .51 / plant.attack_rate())
+			var cast_age: float = sim.time - plant.skill_cast_at
+			var clip := "idle"
+			var key: float = sim.time * 2.9 + phase
+			if cast_age >= 0.0 and cast_age < 2.2:
+				clip = "skill"
+				key = cast_age * 3.99 / 2.2
+			elif age >= 0.0 and age < attack_duration:
+				clip = "action"
+				key = age * 3.99 / attack_duration
+			drawn = _actor_frames.draw_pose(self, actor, clip, key, foot, height, false, tint)
+		elif plant.type in ["ultimate-cat", "ultimate-lantern"]:
+			var pose := DuoVisuals.pose(plant, sim.time)
+			var plate: float = height * DuoVisuals.FOX_BODY_SCALE if fox else height
+			drawn = _actor_frames.draw_pose(self, actor, pose.clip, pose.frame, foot, plate, false, tint)
 		else:
 			drawn = _actor_frames.draw_pose(self, actor, "action" if action else "idle",
 				frame, foot, height, false, tint)
@@ -428,7 +493,7 @@ func _draw_plant(plant: Sim.Plant, cell_h: float) -> void:
 			_sprite(adult, foot + Vector2(recoil, bob), height, false,
 				Color(tint.r, tint.g, tint.b, tint.a * blend), sway, squash)
 	elif not drawn and texture != null:
-		_sprite(texture, foot + Vector2(recoil, bob), height, false, tint, sway, squash)
+		_sprite(texture, foot + Vector2(recoil, bob), height * DuoVisuals.FOX_BODY_SCALE if fox else height, false, tint, sway, squash)
 	if hp_ratio < 0.4:
 		_draw_wounds(foot + Vector2(recoil, bob), height, 1.0 - hp_ratio / 0.4)
 	_draw_source_buffs(plant, foot, height)
@@ -436,6 +501,52 @@ func _draw_plant(plant: Sim.Plant, cell_h: float) -> void:
 	_draw_upgrade_pips(plant, foot, height)
 	if plant.sleep_until > sim.time:
 		_draw_sleep(foot, height)
+	if health_bars != "off":
+		_draw_plant_health_bar(plant, foot, height)
+
+
+func _draw_water_contact(foot: Vector2, width: float, strength: float, phase: float) -> void:
+	if _water_contact == null:
+		_water_contact = load("res://assets/scenery/shore/water-contact.webp")
+	if _water_contact == null:
+		return
+	var tick := 8 if MarketArt.reduced_motion else posmod(floori(sim.time * 18.0 + phase), 32)
+	var frame_size := Vector2(164, 74)
+	var size_px := Vector2(width, width * .45)
+	var region := Rect2(Vector2(tick % 8, tick / 8) * frame_size, frame_size)
+	draw_texture_rect_region(_water_contact, Rect2(foot - size_px * .5, size_px),
+		region, Color(1.0, 1.0, 1.0, strength))
+
+
+func _draw_submerged_plant(plant: Sim.Plant, cell_h: float, depth: float) -> void:
+	var foot := _plant_foot(plant, cell_h)
+	var height := PlantRegions.height(plant, sim.rows)
+	var motion: float = 0.0 if MarketArt.reduced_motion else sim.time * 3.9 + plant.phase
+	var agitation := sin(motion) * 0.04 + sin(motion * 1.9) * 0.015
+	var sink := height * depth * (.28 + agitation)
+	var actor := String(plant.type)
+	var evolve := "%s-e%d" % [actor, Upgrades.capstone(plant.upgrades)]
+	if _actor_frames.catalog.has(evolve):
+		actor = evolve
+	var tint := Color.WHITE.lerp(Color(.73, .87, .91), depth)
+	var shifted := foot + Vector2(0, sink)
+	var lean := sin(motion * .70) * .065 * depth
+	var flex := Vector2(1.0 + sin(motion + 1.6) * .035 * depth, 1.0 - agitation * .45 * depth)
+	_draw_shell(plant, foot, height, false)
+	var plate := height
+	if plant.type == "ultimate-cat":
+		plate *= DuoVisuals.FOX_BODY_SCALE
+		DuoVisuals.attached_tails(self, plant, shifted, height, sim.rows, sim.time, tint)
+	var drawn := _actor_frames.draw_pose(self, actor, "idle", sim.time * 4.0 + plant.phase,
+		shifted, plate, false, tint, flex, lean, Rect2(0, 0, 1, 1), sink)
+	if not drawn:
+		var texture := plant_texture(plant) as Texture2D
+		if texture != null:
+			_sprite(texture, shifted, plate, false, tint, lean, flex, sink)
+	_draw_shell(plant, foot, height, true)
+	_draw_water_contact(foot + Vector2(0, 1), height * 1.02, depth * .8, plant.phase * 7)
+	if plant == focus_plant:
+		_draw_halo(foot, height, Color(Ui.GOLD_BRIGHT, .28), 1.0)
 	if health_bars != "off":
 		_draw_plant_health_bar(plant, foot, height)
 
@@ -453,8 +564,13 @@ func _draw_cloud_plant(plant: Sim.Plant, cell_h: float) -> void:
 	var actor: String = plant.type
 	var capstone := Upgrades.capstone(plant.upgrades)
 	if capstone > 0 and _actor_frames.catalog.has("%s-e%d" % [actor,capstone]): actor = "%s-e%d" % [actor,capstone]
-	if not _actor_frames.draw_pose(self,actor,"idle",sim.time*3+plant.phase,foot,height,false,tint):
-		_sprite(plant_texture(plant),foot,height,false,tint)
+	var pose := DuoVisuals.pose(plant, sim.time) if plant.type == "ultimate-lantern" else {"clip": "idle", "frame": sim.time * 3 + plant.phase}
+	var plate := height
+	if plant.type == "ultimate-cat":
+		plate *= DuoVisuals.FOX_BODY_SCALE
+		DuoVisuals.attached_tails(self, plant, foot, height, sim.rows, sim.time, tint)
+	if not _actor_frames.draw_pose(self,actor,pose.clip,pose.frame,foot,plate,false,tint):
+		_sprite(plant_texture(plant),foot,plate,false,tint)
 	_draw_shell(plant,foot,height)
 	_draw_upgrade_pips(plant,foot,height)
 	if health_bars!="off": _draw_plant_health_bar(plant,foot,height)
@@ -466,20 +582,28 @@ func _draw_cloud_veils() -> void:
 	for group in 2:
 		var elevation: float = state.a if group==0 else state.b
 		var start: Vector2 = sim.chapter.platform_start(group,sim.time)
-		var strength: float = .12+(1.0-elevation)*.50
+		var strength: float = .10+(1.0-elevation)*.37
 		for local_row in 3:
 			var row: int = int(start.y)+local_row
 			var at := Geo.to_screen(Vector2(Geo.BOARD_X+(start.x+2.0)*Geo.CELL_W,sim.row_y(row)+Geo.cell_h(sim.rows)*.28),sim.rows)
-			at+=Vector2(sin(sim.time*.65+group+local_row)*9,plant_cloud_drop(elevation)+sin(sim.time*.9+local_row)*3)
+			var drift: float = 0.0 if MarketArt.reduced_motion else sim.time * .31
+			at += Vector2(sin(drift + group + local_row) * 2.8, plant_cloud_drop(elevation) + sin(drift + local_row) * .75)
 			var width: float = 4.25*Geo.CELL_W*Geo.half_width_at_depth((row+.8)/6.0)/(Geo.BOARD_W*.5)
 			var rect := Rect2(at-Vector2(width*.5,33),Vector2(width,78))
-			draw_texture_rect(_cloud_veil,rect,false,Color(.75,.88,1,strength*(.82+.12*sin(sim.time+local_row*2))))
-	# Individual footfall vapor makes cloud crossing read as contact and motion.
-	for z in sim.zombies:
-		if not z.alive() or z.boss_role!="" or z.pos.x>Geo.BOARD_X+6*Geo.CELL_W:continue
-		var frame: float = fposmod(z.scene_walk_distance/16.0,1.0)
-		var at := _zombie_foot(z,Geo.cell_h(sim.rows))
-		draw_texture_rect(_cloud_veil,Rect2(at-Vector2(24+frame*12,14),Vector2(48+frame*24,27)),false,Color(.85,.94,1,.16*(1-frame)))
+			draw_texture_rect(_cloud_veil,rect,false,Color(.75,.88,1,strength*(.90+.055*sin(drift+local_row*2))))
+
+
+func _draw_guest_cloud_contact(z: Sim.Zombie, cell_h: float, lift: Dictionary) -> void:
+	if not z.alive():
+		return
+	if z.pos.x < Geo.BOARD_X or z.pos.x > Geo.BOARD_X + 6 * Geo.CELL_W or sim._guest_airborne(z):
+		return
+	var pace := 0.45 if MarketArt.reduced_motion else fposmod(z.scene_walk_distance / 16.0, 1.0)
+	var at := _zombie_foot(z, cell_h)
+	var width := 69.0 + pace * 29.0
+	var height: float = lift.a if z.row < 3 else lift.b
+	draw_texture_rect(_cloud_veil, Rect2(at - Vector2(width * .5, 22), Vector2(width, 38)),
+		false, Color(.79, .91, 1.0, (.24 + (1.0 - height) * .27) * (1.0 - .5 * pace)))
 
 
 func plant_cloud_drop(elevation: float) -> float:
@@ -568,7 +692,8 @@ const BUFF_CLIPS := {"红灯笼":"lantern","汤圆仔":"lobber","钟馗像":"jud
 
 func _draw_source_buffs(plant: Sim.Plant, foot: Vector2, height: float) -> void:
 	var clips: Array = []
-	if sim.plant_bonus_sources.get(plant.uid,{}).has("喝彩"):
+	var sources: Dictionary = sim.plant_bonus_sources.get(plant.uid, {})
+	if sources.has("喝彩"):
 		for beat in 3:
 			var a:float=sim.time*2.6+beat*TAU/3
 			var p:Vector2=foot+Vector2(cos(a)*height*.38,-height*.5+sin(a)*8)
@@ -582,12 +707,12 @@ func _draw_source_buffs(plant: Sim.Plant, foot: Vector2, height: float) -> void:
 			var a:float=sim.time*.7+i*TAU/8
 			var p:Vector2=foot+Vector2(cos(a)*height*.65,sin(a)*height*.22-height*.3)
 			draw_colored_polygon(PackedVector2Array([p+Vector2(0,-7),p+Vector2(4,0),p+Vector2(0,7),p+Vector2(-4,0)]),Color(.55,1,.81,.6))
-	if sim.plant_bonus_sources.get(plant.uid,{}).has("岁灯榕") or plant.production_reduction>0:
+	if sources.has("岁灯榕") or plant.production_reduction>0:
 		for leaf in 3:
 			var a: float=sim.time*.6+leaf*TAU/3
 			var at: Vector2=foot+Vector2(cos(a)*height*.35,-height*.32+sin(a)*6)
 			_new_frames.draw_pose(self,"v055-projectiles","seed",sim.time*1.8+leaf,at,9,false,Color(.7,.95,.6,.38))
-	for source in sim.plant_bonus_sources.get(plant.uid,{}):
+	for source in sources:
 		if BUFF_CLIPS.has(source): clips.append(BUFF_CLIPS[source])
 	if plant.production_bonus > 0.0: clips.append("torch")
 	if plant.type=="lobber" and plant.lob_heat_stacks>0 and sim.time<plant.lob_heat_until and not "lobber" in clips: clips.append("lobber")
@@ -613,43 +738,42 @@ func _draw_sleep(foot: Vector2, height: float) -> void:
 		draw_circle(pos + Vector2(6, -5), 1.3, Color(1, 0.89, 0.65, alpha))
 
 
-## 特殊一击的冲击：三圈扩散的金环 + 四散的碎光
-func _draw_burst(center: Vector2, radius: float, strength: float) -> void:
-	for i in 3:
-		var k = clampf(strength - float(i) * 0.22, 0.0, 1.0)
-		if k <= 0.0:
-			continue
-		draw_arc(center, radius * (0.55 + float(i) * 0.3) * (0.7 + k * 0.5),
-			0.0, TAU, 26, Color(1.0, 0.86, 0.5, 0.30 * k), 2.2)
-	for i in 6:
-		var a = float(i) / 6.0 * TAU + _time * 2.2
-		var d = radius * (0.6 + strength * 0.7)
-		var p = center + Vector2(cos(a), sin(a) * 0.7) * d
-		draw_circle(p, 2.2 + strength * 1.6, Color(1.0, 0.9, 0.6, 0.5 * strength))
-
-
 ## 能升阶又付得起的时候，头上点一颗呼吸的红点（v0.2.4 的做法）
-func _draw_upgrade_dot(plant: Sim.Plant, foot: Vector2, height: float) -> void:
-	if sim == null or plant.dead:
+func _draw_upgrade_dot(plant: Sim.Plant) -> void:
+	var paths := Upgrades.paths_for(plant.type)
+	if paths.is_empty():
 		return
-	var economy = sim.sun
-	var any = false
-	for path in Upgrades.paths_for(String(plant.type)):
-		var status = Upgrades.path_status(String(plant.type), plant.upgrades,
-			int(path["id"]))
-		if bool(status["ok"]) and economy >= int(status["cost"]):
-			any = true
-			break
+	var cost := _least_upgrade_price(plant, paths)
+	var any: bool = cost >= 0 and sim.sun >= cost
 	var beat = 0.5 + 0.5 * sin(_time * 3.6 + plant.phase)
-	if Upgrades.paths_for(plant.type).is_empty(): return
 	var at = PlantRegions.upgrade_rect(plant, sim.rows).get_center()
 	var ink := Ui.GOLD_BRIGHT if any else Ui.TEXT_DIM
-	draw_circle(at, 10, Color("#182d2c"))
+	_draw_solid_disc(at, 10, Color("#182d2c"))
 	draw_arc(at, 10, 0, TAU, 24, Color(ink, .95), 1.3, true)
-	if any: draw_circle(at, 12 + beat * 2, Color(Ui.VERMILION, .14 + beat * .12))
+	if any: _draw_solid_disc(at, 12 + beat * 2, Color(Ui.VERMILION, .14 + beat * .12))
 	draw_polyline(PackedVector2Array([at + Vector2(-4, 2), at + Vector2(0, -3), at + Vector2(4, 2)]), ink, 2, true)
 
+
+func _least_upgrade_price(plant: Sim.Plant, paths: Array) -> int:
+	var tiers := Vector3i(plant.tier(1), plant.tier(2), plant.tier(3))
+	if not _upgrade_prices.has(plant.type):
+		_upgrade_prices[plant.type] = {}
+	var prices: Dictionary = _upgrade_prices[plant.type]
+	if prices.has(tiers):
+		return int(prices[tiers])
+	var cheapest := -1
+	for path in paths:
+		var status := Upgrades.path_status(plant.type, plant.upgrades, int(path.id))
+		if bool(status.ok):
+			var cost := int(status.cost)
+			cheapest = cost if cheapest < 0 else mini(cheapest, cost)
+	prices[tiers] = cheapest
+	return cheapest
+
+
 func _draw_active_skill(plant: Sim.Plant) -> void:
+	if not Sim.Skills.unlocked(plant):
+		return
 	var status:=sim.active_skill_status(plant)
 	if not status.exists:return
 	var rect:=PlantRegions.skill_rect(plant,sim.rows)
@@ -672,10 +796,28 @@ func _draw_halo(foot: Vector2, height: float, color: Color, scale: float) -> voi
 
 
 func _draw_glow(center: Vector2, radius: float, color: Color) -> void:
+	if _glow_sheet != null:
+		var opacity := clampi(roundi(color.a * 255.0), 0, 255)
+		if opacity > 0:
+			var source := Rect2(Vector2(opacity % 16, opacity >> 4) * GLOW_CELL, GLOW_CELL)
+			var size := GLOW_CELL * (radius / 30.0)
+			draw_texture_rect_region(_glow_sheet, Rect2(center - size * 0.5, size), source,
+				Color(color.r, color.g, color.b, 1.0), false, true)
+		return
 	for i in 4:
 		var t = float(i) / 4.0
 		draw_circle(center, radius * (1.0 - t * 0.62),
 			Color(color.r, color.g, color.b, color.a * (0.14 + t * 0.12)))
+
+
+func _draw_fox_mark(guest: Sim.Zombie, at: Vector2) -> void:
+	if _fox_mark_sheet != null:
+		var source := DuoVisuals.mark_region(guest, sim.time)
+		if source.has_area():
+			var center := DuoVisuals.mark_center(guest, at, sim.time)
+			draw_texture_rect_region(_fox_mark_sheet, Rect2(center - DuoVisuals.MARK_SIZE * 0.5, DuoVisuals.MARK_SIZE), source)
+	elif guest.fox_linked or guest.charmed_until > sim.time:
+		DuoVisuals.mark(self, guest, at, sim.time)
 
 
 func _draw_shell(plant: Sim.Plant, _foot: Vector2, _height: float, front: bool = true) -> void:
@@ -714,7 +856,7 @@ func _draw_upgrade_pips(plant: Sim.Plant, foot: Vector2, height: float) -> void:
 			var pos = Vector2(x + (int(path["id"]) - 1) * 6.0,
 				foot.y + 7.0 - i * 6.0)
 			if i < tier:
-				draw_circle(pos, 2.4, color)
+				_draw_solid_disc(pos, 2.4, color)
 			else:
 				draw_arc(pos, 2.4, 0, TAU, 10, Color(color.r, color.g, color.b, 0.28), 1.0)
 	if total > 0:
@@ -732,6 +874,8 @@ func _draw_zombie(z: Sim.Zombie, cell_h: float) -> void:
 	var texture = texture_for(z.type)
 	var foot = _zombie_foot(z, cell_h)
 	var height = _zombie_height(z, cell_h)
+	var charmed: bool = z.charmed_until > sim.time and not z.dying
+	var faces_left: bool = z.reverse_t <= 0.0 and not charmed
 	if z.revive_at >= 0.0:
 		var phase = clampf(1.0 - (z.revive_at - sim.time), 0.0, 1.0)
 		_actor_frames.draw_pose(self, "returner", "revive", minf(3.99, phase * 4.0),
@@ -799,6 +943,9 @@ func _draw_zombie(z: Sim.Zombie, cell_h: float) -> void:
 		tint = Color(0.70, 0.88, 1.14, alpha)
 	elif z.slow_t > 0.0:
 		tint = Color(0.84, 0.96, 1.06, alpha)
+	if charmed:
+		tint = tint.lerp(Color(1.12, .53, .79, alpha), .44)
+		_draw_glow(foot - Vector2(0, height * .46), height * .43, Color(.85, .20, .49, .23))
 	var glow: Color = ZOMBIE_GLOW.get(z.type, Color(0, 0, 0, 0))
 	if glow.a > 0.0 and not z.dying:
 		_draw_glow(foot + Vector2(0, -height * 0.5), height * 0.6,
@@ -845,13 +992,14 @@ func _draw_zombie(z: Sim.Zombie, cell_h: float) -> void:
 			_sprite(raft, frame_foot + Vector2(0, 8.0 + sink * 25.0), height * 0.26,
 				true, Color(0.76, 0.87, 0.89, 1.0 - sink), 0.32 * sink)
 	if swimming:
-		frame_foot.y += 3.0
+		var surf := sin(sim.time * 5.7 + z.phase) if not MarketArt.reduced_motion else 0.0
+		frame_foot.y += 3.0 + surf * (2.5 if z.is_large() else 1.5)
 	var cabin_drawn = false
 	if z.type == "sedan" and z.armor > 0.0 and not z.dying:
 		var cabin_actor = "sedan-loaded" if z.sedan_has_bride else "sedan-empty"
 		var cabin_foot = frame_foot
 		cabin_drawn = _actor_frames.draw_pose(self, cabin_actor, clip, frame, cabin_foot,
-			height * 1.65, z.reverse_t <= 0.0, tint)
+			height * 1.65, faces_left, tint)
 		if cabin_drawn and z.armor < z.max_armor * 0.66:
 			_draw_wounds(cabin_foot, height * 0.65, 0.65 if z.armor < z.max_armor * 0.33 else 0.32)
 	var drawn = cabin_drawn
@@ -859,27 +1007,27 @@ func _draw_zombie(z: Sim.Zombie, cell_h: float) -> void:
 		if swimming and (z.water_entry_t > 0.0 or z.raft_sink_t > 0.0) and not (z.type == "reedboat" and z.armor <= 0.0):
 			var entry = smoothstep(0.0, 0.44, 0.68 - z.water_entry_t) if z.raft_sink_t <= 0.0 else 1.0 - z.raft_sink_t / 0.52
 			_actor_frames.draw_pose(self, actor, "walk", frame,
-				frame_foot + Vector2(0, height * 0.32 * entry), height, z.reverse_t <= 0.0,
+				frame_foot + Vector2(0, height * 0.32 * entry), height, faces_left,
 				Color(tint.r, tint.g, tint.b, tint.a * (1.0 - entry)))
 			tint.a *= entry
-		elif not swimming and z.water_exit_t > 0.0 and not (sim.shore.enabled() and sim.shore.map_key() == "island") and not (z.type == "reedboat" and z.armor > 0.0):
+		elif not swimming and z.water_exit_t > 0.0 and not (z.type == "reedboat" and z.armor > 0.0):
 			var wet: float = z.water_exit_t / 0.44
 			_actor_frames.draw_pose(self, actor, "swim", frame, frame_foot + Vector2(0, 3),
-				height, z.reverse_t <= 0.0, Color(tint.r, tint.g, tint.b, tint.a * wet))
+				height, faces_left, Color(tint.r, tint.g, tint.b, tint.a * wet))
 			tint.a *= 1.0 - wet
 		if z.type == "phaseguard" and sim.time - z.guest_action_at < 0.3:
 			var amount = smoothstep(0.0, 0.3, sim.time - z.guest_action_at)
 			var previous = "phase-veil" if z.phase_form == 1 else "phase-kite"
 			_actor_frames.draw_pose(self, previous, clip, frame, frame_foot, height,
-				z.reverse_t <= 0.0, Color(tint.r, tint.g, tint.b, tint.a * (1.0 - amount)))
+				faces_left, Color(tint.r, tint.g, tint.b, tint.a * (1.0 - amount)))
 			tint.a *= amount
 		var airborne := sin(PI * clampf(z.object_hop / 0.34, 0.0, 1.0)) if z.terrain_hop_from != z.terrain_hop_to else 0.0
 		var tuck := airborne * (0.09 if String(z.def.get("tier", "")) == "h" else 0.19)
 		drawn = _actor_frames.draw_pose(self, actor, clip, frame,
-			frame_foot - Vector2(0, airborne * 16.0), height, z.reverse_t <= 0.0, tint, Vector2(1.0 + tuck, 1.0 - tuck))
+			frame_foot - Vector2(0, airborne * 16.0), height, faces_left, tint, Vector2(1.0 + tuck, 1.0 - tuck))
 	if not drawn and texture != null:
-		_sprite(texture, foot + Vector2(sway, bob + lift), height, true, tint,
-			rotation + lean * 0.35, squash)
+		_sprite(texture, foot + Vector2(sway, bob + lift), height, faces_left, tint,
+			(rotation + lean * 0.35) * (1.0 if faces_left else -1.0), squash)
 	elif not drawn:
 		# 没有立绘时的保底：画一个会走的影子
 		draw_circle(foot + Vector2(0, -height * 0.3 + bob), height * 0.2,
@@ -889,10 +1037,10 @@ func _draw_zombie(z: Sim.Zombie, cell_h: float) -> void:
 		_draw_wounds(foot + Vector2(sway, bob + lift), height, 1.0 - hp_ratio / 0.36)
 	if drawn:
 		_draw_armor(z, frame_foot, height * (0.72 if swimming else 1.0), texture, 0.0,
-			Vector2.ONE, cabin_drawn, clip, frame, height)
+			Vector2.ONE, cabin_drawn, clip, frame, height, faces_left)
 	else:
 		_draw_armor(z, foot + Vector2(sway, bob + lift), height, texture,
-			rotation + lean * 0.35, squash)
+			(rotation + lean * 0.35) * (1.0 if faces_left else -1.0), squash, false, "", 0.0, 0.0, faces_left)
 	if z.water_entry_t > 0.0:
 		var plunge = 1.0 - z.water_entry_t / 0.68
 		var ripple = 13.0 + plunge * 30.0
@@ -900,9 +1048,14 @@ func _draw_zombie(z: Sim.Zombie, cell_h: float) -> void:
 			draw_arc(foot + Vector2(0, 1 + band * 3), ripple + band * 8,
 				0.05 * PI, 0.95 * PI, 20,
 				Color(0.59, 0.83, 0.82, (1.0 - plunge) * (0.7 - band * 0.22)), 2.0)
+	if swimming or z.water_exit_t > 0.0:
+		var wake: float = 0.78 if swimming else z.water_exit_t / .44 * .58
+		_draw_water_contact(foot + Vector2(4.0, 2.0), height * (1.16 if z.is_large() else .92),
+			wake, z.phase * 8.0)
 	if not z.dying:
 		_draw_status(z, foot, height, lift)
 		_draw_brew_seal(z,foot+Vector2(0,-height*.70+lift))
+		_draw_fox_mark(z, foot + Vector2(9, -height - 29 + lift))
 	if health_bars != "off" and not z.dying:
 		_draw_health_bar(z, foot, height)
 	if tier_shapes and not z.dying:
@@ -954,9 +1107,19 @@ func _draw_ferry(z: Sim.Zombie, cell_h: float) -> void:
 ## 脚底扬尘
 func _puff(at: Vector2, radius: float, strength: float) -> void:
 	var a = 0.16 + strength * 0.22
+	if _desktop_drawing:
+		BattleStamps.paint_disc(self, at, Vector2(1.0, 0.36) * radius * 1.8, Color(0.78, 0.72, 0.6, a * 0.5))
+		return
 	draw_set_transform(at, 0.0, Vector2(1.0, 0.36))
 	draw_circle(Vector2.ZERO, radius * 1.8, Color(0.78, 0.72, 0.6, a * 0.5))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func _draw_solid_disc(at: Vector2, radius: float, color: Color) -> void:
+	if _desktop_drawing:
+		BattleStamps.paint_disc(self, at, Vector2.ONE * radius, color)
+	else:
+		draw_circle(at, radius, color)
 
 
 ## 残血的伤口：几道深色裂口 + 边缘发暗，代替"只是一个圈"
@@ -973,12 +1136,17 @@ func _draw_wounds(at: Vector2, height: float, severity: float) -> void:
 
 
 func _sprite(texture: Texture2D, foot: Vector2, height: float, flip: bool,
-		tint: Color, rotation: float = 0.0, squash: Vector2 = Vector2.ONE) -> void:
+		tint: Color, rotation: float = 0.0, squash: Vector2 = Vector2.ONE, water_cut: float = 0.0) -> void:
 	var size = texture.get_size()
 	var scale = height / size.y
 	var sx = -scale if flip else scale
 	draw_set_transform(foot, rotation, Vector2(sx, scale) * squash)
-	draw_texture_rect(texture, Rect2(-size.x * 0.5, -size.y, size.x, size.y), false, tint)
+	if water_cut > 0.0:
+		var visible_h := maxf(0.0, size.y - water_cut / (scale * squash.y))
+		draw_texture_rect_region(texture, Rect2(-size.x * .5, -size.y, size.x, visible_h),
+			Rect2(0, 0, size.x, visible_h), tint)
+	else:
+		draw_texture_rect(texture, Rect2(-size.x * 0.5, -size.y, size.x, size.y), false, tint)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
@@ -1046,12 +1214,14 @@ func _armor_texture(art: String, tier: int) -> Texture2D:
 
 func _draw_armor(z: Sim.Zombie, animated_foot: Vector2, height: float,
 		body: Texture2D, rotation: float, squash: Vector2, cabin_drawn: bool = false,
-		clip: String = "", key_position: float = 0.0, actor_height: float = 0.0) -> void:
+		clip: String = "", key_position: float = 0.0, actor_height: float = 0.0, faces_left: bool = true) -> void:
 	if z.type in ["sky-wick","sky-ferry","oar-barge"]:return
 	var key = z.get_instance_id()
-	var face = _armor_face(z, clip, key_position, animated_foot, actor_height)
 	var ratio = clampf(z.armor / maxf(1.0, z.max_armor), 0.0, 1.0)
 	var prev = float(_armor_memory.get(key, ratio))
+	if z.armor <= 0.0 and prev <= 0.01:
+		return
+	var face = _armor_face(z, clip, key_position, animated_foot, actor_height, faces_left)
 	# Every armor material breaks into independently moving pieces, even on a lethal hit.
 	if prev > 0.01 and z.armor <= 0.0 and z.raft_sink_t <= 0.0:
 		var fall_texture: Texture2D = null
@@ -1088,7 +1258,7 @@ func _draw_armor(z: Sim.Zombie, animated_foot: Vector2, height: float,
 		var body_h = actor_height if actor_height > 0.0 else height
 		var w = body_h * (0.70 if art == "shield" else 1.14)
 		var size = source.size * (w / maxf(1.0, source.size.x))
-		var direction = -1.0 if z.reverse_t <= 0.0 else 1.0
+		var direction = -1.0 if faces_left else 1.0
 		var center = animated_foot + Vector2(direction * body_h * 0.21, -body_h * 0.44) if art == "shield" else animated_foot - Vector2(0, 3.0)
 		draw_texture_rect_region(texture, Rect2(center - size * 0.5, size), source)
 		if tier > 1:
@@ -1115,12 +1285,12 @@ func _draw_armor(z: Sim.Zombie, animated_foot: Vector2, height: float,
 		var face_width := actor_height * float(ratios.get(art, 0.36))
 		var size: Vector2 = content.size * (face_width / maxf(1.0, content.size.x))
 		var vertical := 0.88 if art in ["straw", "stonehat"] else 0.52
-		draw_set_transform(face, 0.0, Vector2(-1.0 if z.reverse_t > 0.0 else 1.0, 1.0))
+		draw_set_transform(face, 0.0, Vector2(1.0 if faces_left else -1.0, 1.0))
 		draw_texture_rect_region(texture, Rect2(-size * Vector2(0.5, vertical), size), content, tint)
 		draw_set_transform(Vector2.ZERO)
 		return
 	var body_scale = height / maxf(1.0, body_size.y)
-	draw_set_transform(animated_foot, rotation, Vector2(-body_scale, body_scale) * squash)
+	draw_set_transform(animated_foot, rotation, Vector2(-body_scale if faces_left else body_scale, body_scale) * squash)
 	draw_texture_rect_region(texture, Rect2(Vector2(-drawn.x * 0.5,
 		head_y - drawn.y), drawn), content, tint)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
@@ -1142,7 +1312,7 @@ const ARMOR_FACE_KEYS = {
 
 
 func _armor_face(z: Sim.Zombie, clip: String, key_position: float, foot: Vector2,
-		height: float) -> Vector2:
+		height: float, faces_left: bool) -> Vector2:
 	var pins: Array = _face_pins.get(z.type, ARMOR_FACE_KEYS.get(z.type, {})).get(clip, [])
 	if pins.is_empty() or height <= 0.0:
 		return Vector2.INF
@@ -1154,7 +1324,7 @@ func _armor_face(z: Sim.Zombie, clip: String, key_position: float, foot: Vector2
 	var a = _local_face(pins[first], frames[first])
 	var b = _local_face(pins[second], frames[second])
 	var point = a.lerp(b, phase - first) * (height / float(info["body_px"]))
-	if (String(info["facing"]) == "left") != (z.reverse_t <= 0.0):
+	if (String(info["facing"]) == "left") != faces_left:
 		point.x = -point.x
 	return foot + point
 
@@ -1249,18 +1419,13 @@ func _draw_status(z: Sim.Zombie, foot: Vector2, height: float, lift: float) -> v
 	# 减速：脚踝结霜 + 飘落的霜屑（冻得狠时还会有一层薄冰边）
 	if z.slow_t > 0.0:
 		var strength = clampf(z.slow_amount, 0.0, 1.0)
-		draw_set_transform(foot + Vector2(0, -4), 0.0, Vector2(1.0, 0.34))
-		draw_circle(Vector2.ZERO, 20.0 + strength * 10.0,
-			Color(0.62, 0.86, 0.95, 0.10 + strength * 0.12))
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		BattleStamps.paint(self, BattleStamps.DOT, foot - Vector2(0, 4),
+			Vector2(2, 0.68) * (20.0 + strength * 10.0), Color(0.62, 0.86, 0.95, 0.10 + strength * 0.12))
 		for i in 3:
 			var t = _time * 1.8 + i * 2.4 + z.phase
 			var flake = foot + Vector2(sin(t) * 15.0,
 				-height * (0.18 + float(i) * 0.22) - fmod(_time * 22.0 + i * 9.0, 26.0))
-			draw_line(flake, flake + Vector2(0, 5.0),
-				Color(0.78, 0.94, 1.0, 0.5 * strength + 0.2), 1.2)
-			draw_line(flake + Vector2(-3, 1.5), flake + Vector2(3, 1.5),
-				Color(0.78, 0.94, 1.0, 0.42 * strength + 0.16), 1.0)
+			BattleStamps.paint(self, BattleStamps.FROST, flake + Vector2(0, 2), Vector2(7, 7), Color(0.78, 0.94, 1.0, 0.5 * strength + 0.2))
 		if strength >= 0.5:
 			# 冻住的时候身上挂一层冰壳
 			draw_rect(Rect2(foot + Vector2(-height * 0.26, -height * 0.86),
@@ -1274,8 +1439,7 @@ func _draw_status(z: Sim.Zombie, foot: Vector2, height: float, lift: float) -> v
 			var wobble = sin(t * 1.7) * 5.0
 			var base = foot + Vector2(wobble, -height * h)
 			var tip = base + Vector2(sin(t) * 4.0, -height * 0.16)
-			draw_line(base, tip, Color(1.0, 0.52, 0.18, 0.55), 3.0 - float(i) * 0.4)
-			draw_circle(tip, 2.6, Color(1.0, 0.82, 0.4, 0.5))
+			BattleStamps.paint(self, BattleStamps.EMBER, (base + tip) * 0.5, Vector2(8.0, height * 0.22), Color(1.0, 0.61, 0.26, 0.66))
 	# 眩晕：头顶转圈的星
 	if z.stun_t > 0.0:
 		for i in 3:
@@ -1291,14 +1455,13 @@ func _draw_status(z: Sim.Zombie, foot: Vector2, height: float, lift: float) -> v
 			var r = height * (0.30 + 0.05 * float(i))
 			var center = foot + Vector2(0, -height * 0.5)
 			var glyph = center + Vector2(cos(a) * r * 0.8, sin(a) * r * 0.45)
-			draw_line(glyph + Vector2(-3, -4), glyph + Vector2(3, 4), ink, 1.6)
-			draw_line(glyph + Vector2(3, -4), glyph + Vector2(-3, 4), ink, 1.6)
+			BattleStamps.paint(self, BattleStamps.INK, glyph, Vector2(8, 10), ink)
 	# 狂暴：红色的气
 	if z.rage_t > 0.0:
 		for i in 2:
 			var t = _time * 3.2 + i * 2.0
 			var pos = foot + Vector2(sin(t) * 14.0, -height * (0.3 + 0.1 * i))
-			draw_circle(pos, 5.0, Color(0.85, 0.3, 0.22, 0.16))
+			_draw_solid_disc(pos, 5.0, Color(0.85, 0.3, 0.22, 0.16))
 	if z.aura_pulse > 0.0:
 		draw_arc(foot + Vector2(0, -height * 0.3), height * 0.5 + z.aura_pulse * 24.0,
 			0, TAU, 30, Color(0.78, 0.5, 0.4, z.aura_pulse * 0.4), 2.0)
@@ -1344,6 +1507,9 @@ func _draw_plant_health_bar(plant: Sim.Plant, foot: Vector2, height: float) -> v
 	var width = 54.0
 	var x = foot.x - width * 0.5
 	var y = foot.y - height - 14.0
+	if plant.type == "ultimate-cat":
+		x += height * .24
+		y = foot.y - height * DuoVisuals.FOX_BODY_SCALE - 10.0
 	if plant.is_lily and plant.on_lily:
 		y += 11.0
 	var hp_ratio = clampf(plant.hp / maxf(1.0, plant.max_hp), 0.0, 1.0)
@@ -1357,7 +1523,7 @@ func _draw_plant_health_bar(plant: Sim.Plant, foot: Vector2, height: float) -> v
 				float(Upgrades.EFFECTS["umbrella"]["wish_hp"][plant.tier(2)]))
 		draw_rect(Rect2(x, y + 4.0, width * clampf(shield / shield_max, 0.0, 1.0), 3.0),
 			Color("#d6b777"))
-	if health_bars == "barText":
+	if health_bars == "barText" and not plant.is_ultimate:
 		var label = "%d" % int(ceil(plant.hp))
 		if shield > 0.0:
 			label += "+%d" % int(ceil(shield))
@@ -1368,75 +1534,20 @@ func _draw_plant_health_bar(plant: Sim.Plant, foot: Vector2, height: float) -> v
 
 # ── 射弹 ────────────────────────────────────────────────────────────────────
 func _draw_shots() -> void:
+	var visible := Rect2(Vector2.ZERO, Geo.canvas_size).grow(76.0)
+	_projectiles.begin(sim.shots.size())
 	for shot in sim.shots:
-		if shot.dead:
+		if shot.dead or shot.delay > 0.0:
 			continue
-		var at = Geo.to_screen(shot.pos)
-		if shot.kind=="mortar" and bool(shot.payload.get("locked",false)):
-			var mark:Vector2=Geo.to_screen(Vector2(shot.tx,shot.ty+14))
-			draw_arc(mark,31,0,TAU,40,Color(1,.73,.32,.8),2,true)
-			for i in 4:
-				var d:=Vector2.from_angle(i*PI/2)
-				draw_line(mark+d*24,mark+d*39,Color(1,.84,.54,.9),2,true)
-		var look = String(shot.look)
-		if look=="vow-coin":
-			_chapter_frames.draw_pose(self,"v070-fx-toad","coin",sim.time*5,at+Vector2(0,13),30,false,Color.WHITE)
-			continue
-		if look in ["kite", "firework"] or (shot.kind == "lob" and shot.src == "lobber"):
-			var clip: String = "dumpling" if shot.src == "lobber" else look
-			var sprite_height := 26.0 if clip != "firework" else 23.0
-			var left := bool(shot.payload.get("bounced", false))
-			_effect_frames.draw_pose(self, "v052-projectiles", clip, sim.time * 7.0,
-				at + Vector2(0, sprite_height * 0.45), sprite_height, left, Color.WHITE)
-			continue
-		if look=="sign-rain":
-			draw_line(at-Vector2(19,0),at+Vector2(7,0),Color("#ffe3a0"),3,true)
-			draw_line(at-Vector2(26,0),at-Vector2(7,0),Color(.5,.92,.68,.5),5,true)
-			continue
-		if look == "mortar-fragment":
-			var direction: Vector2 = (Geo.to_screen(shot.pos + shot.dir * 10) - at).normalized()
-			draw_line(at - direction * 13, at, Color("#d49257"), 3, true)
-			draw_circle(at,3,Color("#f8d99a"))
-			continue
-		if look in ["banyan-seed","mortar-shell","mortar-heavy","mortar-soul"]:
-			var clip: String={"banyan-seed":"seed","mortar-shell":"shell","mortar-heavy":"shell","mortar-soul":"soul"}[look]
-			if look == "mortar-heavy":
-				_draw_glow(at,29,Color(1,.34,.12,.45))
-				_new_frames.draw_pose(self,"v055-projectiles",clip,sim.time*6,at,48,false,Color(1.2,.92,.7))
-				continue
-			_new_frames.draw_pose(self,"v055-projectiles",clip,sim.time*6.0,at,30 if clip=="shell" else 23,false,Color.WHITE)
-			continue
-		if look=="range-echo":
-			_new_frames.draw_pose(self,"v054-relay-fx","range",sim.time*6.0,at,24,false,Color.WHITE)
-			continue
-		match look if look != "" else String(shot.kind):
-			"orchid":
-				var direction: Vector2=shot.dir.normalized()
-				_draw_glow(at,12,Color(.52,.83,.68,.34))
-				draw_colored_polygon(PackedVector2Array([at+direction*11,at+Vector2(0,-3),at-direction*9,at+Vector2(0,4)]),Color("#718e7b"))
-				draw_line(at-direction*6,at+direction*8,Color("#dfebbd"),1.5,true)
-			"dragon_1", "dragon_2", "dragon_3":
-				_draw_dragon_round(at, int(look.right(1)))
-			"ember":
-				_draw_ember_round(at)
-			"coin":
-				draw_circle(at, 6.0, Color("#daa955"))
-				draw_rect(Rect2(at - Vector2(1.5, 1.5), Vector2(3, 3)), Color("#4f3929"))
-			"reed":
-				draw_line(at - Vector2(7, 0), at + Vector2(9, 2), Color("#b1c292"), 3.0, true)
-			"frost-sign":
-				draw_line(at - Vector2(12, 0), at + Vector2(8, 0), Color("#a6dfde"), 3.0, true)
-				draw_circle(at + Vector2(7, 0), 2.0, Color("#e5ffff"))
-			"homing":
-				_draw_flame(at, 9.0 if not shot.fire else 11.0, Color("#ffb45e"))
-			"lob":
-				draw_circle(at, 6.0, Color(0.95, 0.92, 0.82, 0.95))
-				draw_circle(at, 3.4, Color(1, 0.98, 0.9, 0.95))
-			"star":
-				_draw_glow(at, 16.0, Color(1, 0.85, 0.45, 0.4))
-				_draw_star(at, 8.0, Color("#ffe9a8"))
-			_:
-				_draw_pea(shot)
+		if shot.kind == "mortar" and bool(shot.payload.get("locked", false)):
+			var ground := Geo.to_screen(Vector2(shot.tx, shot.ty + 14), sim.rows)
+			ProjectileArt.paint(self, ProjectileArt.SEAL, ground, Vector2(80, 111), 0.0, Color(1, .83, .63, .83))
+		var at := ProjectileArt.screen_position(shot)
+		if visible.has_point(at):
+			var model := ProjectileArt.model_index(shot.src, shot.look, shot.kind)
+			var placement := ProjectileArt.placement(shot, model, at, sim.time, MarketArt.reduced_motion)
+			_projectiles.append(placement, model, shot.fire, shot.torch_pierce_tier > 0)
+	_projectiles.commit()
 
 
 func _draw_orchid_leaves() -> void:
@@ -1501,52 +1612,6 @@ func _draw_orchid_drops() -> void:
 			break
 
 
-func _draw_dragon_round(at: Vector2, tier: int) -> void:
-	match tier:
-		1:
-			_draw_glow(at, 10.0, Color(0.96, 0.68, 0.29, 0.36))
-			draw_circle(at, 5.0, Color("#a3693d"))
-			draw_circle(at - Vector2(1.5, 1.5), 3.0, Color("#e9b96f"))
-		2:
-			_draw_glow(at, 14.0, Color(0.44, 0.81, 0.67, 0.44))
-			draw_set_transform(at, -0.38)
-			draw_colored_polygon(PackedVector2Array([Vector2(-8, 0), Vector2(-2, -6),
-				Vector2(6, -5), Vector2(9, 0), Vector2(3, 5), Vector2(-4, 5)]), Color("#5caa90"))
-			draw_line(Vector2(-2, -5), Vector2(-2, 5), Color("#efd289"), 2.0, true)
-			draw_set_transform(Vector2.ZERO)
-		3:
-			_draw_glow(at, 18.0, Color(1.0, 0.39, 0.22, 0.48))
-			draw_set_transform(at, -0.36)
-			draw_colored_polygon(PackedVector2Array([Vector2(-11, -7), Vector2(-4, -4),
-				Vector2(3, -5), Vector2(12, 0), Vector2(3, 5), Vector2(-4, 4), Vector2(-11, 7)]), Color("#bf4e34"))
-			draw_line(Vector2(-4, -4), Vector2(-4, 4), Color("#f3ca7c"), 3.0, true)
-			draw_circle(Vector2(3, -1), 2.0, Color("#ffdfa6"))
-			draw_set_transform(Vector2.ZERO)
-
-
-func _draw_pea(shot) -> void:
-	var length = 26.0 if shot.big else 18.0
-	var thickness = 4.0 if shot.big else 2.6
-	var color = Color("#ffe9a8") if shot.big else Color(0.86, 0.78, 0.58, 0.95)
-	if shot.pierce_armor:
-		color = Color(0.96, 0.95, 0.88, 0.95)
-		length = 30.0
-		thickness = 1.8
-	var at = Geo.to_screen(shot.pos)
-	var prev = Geo.to_screen(shot.pos - Vector2(length, 0.0))
-	var dir = (at - prev).normalized()
-	draw_line(at - dir * length, at, color, thickness)
-	draw_circle(at, thickness * 0.9, Color(1, 0.96, 0.86, 0.95))
-	if shot.fire:
-		_draw_glow(at, 14.0, Color(1, 0.62, 0.26, 0.35))
-
-
-func _draw_flame(pos: Vector2, radius: float, color: Color) -> void:
-	_draw_glow(pos, radius * 2.4, Color(color.r, color.g, color.b, 0.3))
-	draw_circle(pos, radius, color)
-	draw_circle(pos, radius * 0.55, Color(1, 0.95, 0.8, 0.95))
-
-
 # ── 香火 ────────────────────────────────────────────────────────────────────
 func _draw_orbs() -> void:
 	var tutorial_collect = sim.tutorial != null \
@@ -1568,17 +1633,11 @@ func _draw_orbs() -> void:
 			draw_string(font, pos + Vector2(-width * 0.5, -40.0 - beat * 4.0), label,
 				HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(1, 0.9, 0.62, 0.75 + beat * 0.25))
 		var life = float(orb["life"])
-		var alpha = 1.0
-		if life < 2.0:
-			alpha = clampf(life / 2.0, 0.25, 1.0)
-		var pulse = 1.0 + sin(_time * 4.0 + float(orb["phase"])) * 0.08
-		_draw_glow(pos, 24.0 * pulse, Color(1, 0.72, 0.32, 0.5 * alpha))
-		draw_circle(pos, 9.0 * pulse, Color(1, 0.86, 0.55, 0.95 * alpha))
-		draw_circle(pos, 5.0 * pulse, Color(1, 0.97, 0.85, alpha))
-		for i in 3:
-			var a = _time * 2.0 + i * TAU / 3.0
-			draw_circle(pos + Vector2(cos(a), sin(a)) * 14.0 * pulse, 1.6,
-				Color(1, 0.9, 0.6, 0.55 * alpha))
+		var honor := bool(orb.get("lantern_bead", false))
+		var alpha := 1.0 if honor else clampf(life * .5, .25, 1.0)
+		var pulse := 1.0 if MarketArt.reduced_motion else 1.0 + sin(_time * 4.0 + float(orb.phase)) * .083
+		var span := Vector2(77, 55) if honor else Vector2(65, 46)
+		ProjectileArt.paint(self, ProjectileArt.INCENSE, pos, span * pulse, 0.0, Color(1, 1, .91, alpha))
 
 
 # ── 粒子与飘字 ──────────────────────────────────────────────────────────────
@@ -1593,12 +1652,18 @@ func _draw_shovel_lift(event: Dictionary, remaining: float) -> void:
 	var height := float(plant.def.get("sprite_h", 92)) * Geo.unit_scale(sim.rows) * Geo.scale_at_flat(plant.pos, sim.rows)
 	var lift := sin(age * PI * 0.82)
 	var displayed := height * lerpf(1.0, 0.32, smoothstep(0.15, 1.0, age))
-	var shape := art.get_size() * displayed / art.get_height()
-	var center := foot + Vector2(32.0 * age, -48.0 * lift - displayed * 0.50)
+	var tint := Color(1, 0.94, 0.80, 1.0 - smoothstep(0.20, 1.0, age))
+	var shift := foot + Vector2(32.0 * age, -48.0 * lift)
+	var plate := displayed
+	if not shell and plant.type == "ultimate-cat":
+		plate *= DuoVisuals.FOX_BODY_SCALE
+		DuoVisuals.attached_tails(self, plant, shift, displayed, sim.rows, sim.time, tint, true)
+	var shape := art.get_size() * plate / art.get_height()
+	var center := shift - Vector2(0, plate * .5)
 	if shell:
 		center += Vector2(0, -height * 0.30)
 	draw_set_transform(center, -0.45 * lift, Vector2.ONE)
-	draw_texture_rect(art, Rect2(-shape / 2.0, shape), false, Color(1, 0.94, 0.80, 1.0 - smoothstep(0.20, 1.0, age)))
+	draw_texture_rect(art, Rect2(-shape / 2.0, shape), false, tint)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	for i in 6:
 		var angle := float(i) * TAU / 6.0
@@ -1630,7 +1695,22 @@ func _draw_capstone_seal(event: Dictionary, age: float) -> void:
 
 
 func _draw_particles() -> void:
+	_dust_stamps.begin(sim.particles.size())
 	for p in sim.particles:
+		var kind := String(p.kind)
+		if kind != "circle" and kind != "bomb_smoke":
+			continue
+		var k := clampf(float(p.life) / maxf(0.01, float(p.max)), 0.0, 1.0)
+		var tint: Color = p.color
+		var diameter := float(p.size) * 2.0
+		if kind == "bomb_smoke":
+			diameter *= 1.0 + 1.8 * (1.0 - k)
+			tint.a = 0.38
+		_dust_stamps.stamp(Geo.to_screen(Vector2(p.x, p.y)), Vector2.ONE * diameter, Color(tint, tint.a * k))
+	_dust_stamps.draw(self)
+	for p in sim.particles:
+		if p.kind == "circle" or p.kind == "bomb_smoke":
+			continue
 		var life = float(p["life"])
 		var max_life = maxf(0.01, float(p["max"]))
 		var k = clampf(life / max_life, 0.0, 1.0)
@@ -1656,7 +1736,11 @@ func _draw_particles() -> void:
 				_actor_frames.draw_pose(self,"oar-barge","sink",(1.0-k)*3.99,pos+Vector2(0,15),110*Geo.unit_scale(sim.rows),true,Color(1,1,1,minf(1,k*4)))
 			"magic":
 				var effect := String(p.effect)
-				if effect.begins_with("v070-"):
+				if effect.begins_with("siming-"):
+					SimingVisuals.magic(self, p, sim.rows, 1.0 - k)
+				elif effect.begins_with("fox-") or effect in ["lantern-sacrifice", "lantern-arrival"]:
+					DuoVisuals.magic(self, p, sim.rows, 1.0 - k)
+				elif effect.begins_with("v070-"):
 					var parts: PackedStringArray=effect.trim_prefix("v070-").split("-")
 					var family: String=parts[0]
 					var clip: String={"bloom-tally":"tally","bloom-cast":"cast","flare-rise":"rise","flare-burst":"burst","flare-stun":"stun","coin-burst":"burst","toad-pact":"pact"}.get(effect.trim_prefix("v070-"),"burst")
@@ -1734,9 +1818,6 @@ func _draw_particles() -> void:
 				draw_circle(pos, radius, Color(color.r, color.g, color.b, 0.17 * (1.0 - t)))
 				draw_arc(pos, radius, 0.0, TAU, 48,
 					Color(color.r, color.g, color.b, 0.85 * (1.0 - t)), 8.0 * (1.0 - t) + 1.0)
-			"bomb_smoke":
-				draw_circle(pos, float(p["size"]) * (1.0 + 1.8 * (1.0 - k)),
-					Color(color.r, color.g, color.b, 0.38 * k))
 			"ring":
 				draw_arc(pos, float(p["size"]), 0.0, TAU, 40,
 					Color(color.r, color.g, color.b, color.a * k), 2.4)
@@ -1768,25 +1849,6 @@ func _draw_floaters() -> void:
 		draw_string(font, pos - Vector2(width * 0.5, 1.5), text,
 			HORIZONTAL_ALIGNMENT_LEFT, -1, size,
 			Color(color.r, color.g, color.b, color.a * k))
-
-## 瓦制火丸的棱角、铜箍和细碎火星在无彩色时也能与狐火分开。
-func _draw_ember_round(at: Vector2) -> void:
-	_draw_glow(at - Vector2(5, 0), 15.0, Color(0.96, 0.43, 0.13, 0.52))
-	var spin := sin(sim.time * 19.0) * 0.42
-	draw_set_transform(at, spin)
-	draw_colored_polygon(PackedVector2Array([
-		Vector2(-11, 0), Vector2(-6, -6), Vector2(5, -7),
-		Vector2(11, 0), Vector2(5, 7), Vector2(-6, 6)]), Color("#4c241d"))
-	draw_colored_polygon(PackedVector2Array([
-		Vector2(-6, -5), Vector2(4, -6), Vector2(8, -2), Vector2(-3, -1)]), Color("#bd5e32"))
-	draw_polyline(PackedVector2Array([Vector2(-2, -6), Vector2(2, -1), Vector2(1, 6)]),
-		Color("#edbb69"), 2.2, true)
-	draw_circle(Vector2(7, 1), 2.3, Color("#ffe097"))
-	draw_set_transform(Vector2.ZERO)
-	for index in 3:
-		var t := fposmod(sim.time * 4.5 + index / 3.0, 1.0)
-		draw_circle(at + Vector2(-8.0 - 21.0 * t, sin(t * TAU + index) * 4.0),
-			2.0 - t, Color(1.0, 0.55, 0.23, 1.0 - t))
 
 func _draw_vital_numbers(canvas: CanvasItem) -> void:
 	_feedback.draw(canvas,sim)

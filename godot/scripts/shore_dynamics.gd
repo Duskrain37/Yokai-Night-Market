@@ -6,6 +6,7 @@ const DOCK_ROWS := [1, 4]
 const CHANNEL_ROWS := [1, 3]
 const ALL_LANES := [0, 1, 2, 3, 4, 5]
 const BRIDGE_COLS := [[4, 6, 7], [6, 7]]
+const CAVE_GATE_X := Geo.BOARD_X + 8.0 * Geo.CELL_W + 9.0
 const FIRST_WATER := [7, 8, 9, 9, 8, 7]
 const TIMBER_GUEST := "timber-bearer"
 
@@ -22,10 +23,11 @@ func setup() -> void:
 	state = {"cargo": [], "boats": [], "next_cargo": false, "mats": [], "flow": 0,
 		"flow_at": -1.0, "flow_next": 1, "wet": true, "tide_previous_stayed": false,
 		"tide_at": -1.0, "tide_next": true, "tide_anim": -10.0, "tide_text": "", "tide_text_until": -1.0,
-		"fog_at": -1.0, "fog_until": -1.0, "fog_col": 5, "fog_old_until": -1.0, "fog_old_col": 5,
-		"fog_notice": -1.0, "fog_next_col": 5, "gate_row": -1, "gate_start": -10.0, "gate_until": -10.0,
+		"gate_row": -1, "gate_start": -10.0, "gate_until": -10.0,
 		"gate_ready": 0.0, "bridges": [], "wood": 0, "timber_dropped": [], "group": -1}
 	match map_key():
+		"island":
+			state.wet = false
 		"market":
 			var slots: Array = []
 			for row in s.rows:
@@ -73,6 +75,9 @@ func save() -> Dictionary:
 func restore(data: Dictionary, _wave_count: int) -> void:
 	if data.has("state"):
 		state.merge(Dictionary(data.state).duplicate(true), true)
+		for key in state.keys():
+			if String(key).begins_with("fog_"):
+				state.erase(key)
 		rng.state = int(data.get("rng", str(rng.state)))
 	else:
 		# Old mid-battle saves keep their original terrain until the next run.
@@ -110,9 +115,6 @@ func on_batch(index: int) -> void:
 				state.flow_at = s.time + 6.0
 				s.sfx("wave")
 		"island":
-			if sub == 0:
-				state.fog_notice = s.time + 5.0
-				state.fog_next_col = rng.randi_range(5, 6)
 			if sub == 1:
 				var wet := bool(state.wet)
 				var next := wet if group == 0 else (not wet if group == 1 or bool(state.tide_previous_stayed) else bool(rng.randi_range(0, 1)))
@@ -121,17 +123,20 @@ func on_batch(index: int) -> void:
 					state.tide_at = s.time + 8.0
 					state.tide_next = next
 					state.tide_text = "涨潮将至" if next else "退潮将至"
-					state.tide_text_until = s.time + 3.8
+					state.tide_text_until = state.tide_at
 					s.sfx("wave")
 		"cavern":
-			if sub == 0 and group in [2, 5]:
+			var bridge_break: bool = group % 3 == 2 if s.endless_active else group in [2, 5]
+			var timber_arrival: bool = group % 3 == 0 if s.endless_active else (
+				group in [3, 6] and int(s.level.get("wave_groups", 0)) > group + 1)
+			if sub == 0 and bridge_break:
 				var standing: Array = state.bridges.filter(func(b): return bool(b.intact))
 				if not standing.is_empty():
 					var b: Dictionary = standing[rng.randi_range(0, standing.size() - 1)]
 					b.intact = false; b.at = s.time
 					sync_tiles()
 					s.sfx("armor_break")
-			if sub == 2 and group in [3, 6] and int(s.level.get("wave_groups", 0)) > group + 1:
+			if sub == 2 and timber_arrival:
 				var row: int = rng.randi_range(0, 1)
 				s.spawn_queue.append({"type": TIMBER_GUEST, "row": row, "wave_no": index, "t": s.time + .75, "boss_wave": false, "shore_timber": true})
 
@@ -163,11 +168,6 @@ func tick() -> void:
 				state.flow = -1 if int(state.flow) > 0 else 1
 			for mat in state.mats: _step_mat(s, mat)
 		"island":
-			if float(state.fog_notice) >= 0 and s.time >= float(state.fog_notice):
-				state.fog_notice = -1.0
-				state.fog_old_col = state.fog_col; state.fog_old_until = state.fog_until
-				state.fog_col = state.fog_next_col
-				state.fog_at = s.time; state.fog_until = s.time + 25.0
 			if float(state.tide_at) >= 0 and s.time >= float(state.tide_at):
 				state.tide_at = -1.0
 				state.wet = bool(state.tide_next)
@@ -188,6 +188,7 @@ func _step_boats(s) -> void:
 				if not occupied and s.time <= float(b.until):
 					b.phase = "dock"; b.at = s.time; b.until = s.time + 1.0
 				elif s.time >= float(b.until):
+					b["leave_from_wait"] = true
 					b.phase = "leave"; b.at = s.time; b.until = s.time + 2.4
 			"dock":
 				if s.time >= float(b.until):
@@ -282,10 +283,13 @@ func click(cell: Vector2i, point: Vector2 = Vector2.INF) -> bool:
 
 func bridge_wood(z) -> void:
 	if not enabled() or map_key() != "cavern" or z.type != TIMBER_GUEST or not z.shore_timber: return
-	if z.wave_no in state.timber_dropped: return
-	state.timber_dropped.append(z.wave_no)
-	state.wood = int(state.wood) + 1
 	var s = owner.get_ref()
+	if z.wave_no in state.timber_dropped: return
+	if s.endless_active:
+		z.shore_timber = false
+	else:
+		state.timber_dropped.append(z.wave_no)
+	state.wood = int(state.wood) + 1
 	s.float_text(z.pos + Vector2(0, -35), "拾到补桥木材", Color("#ddbf90"), 19, 1.6)
 
 const TIDE_TURN_TIME := 2.1
@@ -294,33 +298,28 @@ func water_column(row: int) -> int:
 	return mini(7, FIRST_WATER[row]) if bool(state.get("wet", true)) else FIRST_WATER[row]
 
 func flooded(col: int, row: int) -> bool:
-	return enabled() and map_key() == "island" and row >= 0 and row < 6 and col >= water_column(row) and (col < Geo.COLS or water_column(row) < Geo.COLS)
+	if not enabled() or map_key() != "island" or row < 0 or row >= ALL_LANES.size():
+		return false
+	var edge := waterline(row)
+	return edge < Geo.COLS and float(col) + 0.5 >= edge
 
-func over_water(z, _col: int) -> bool:
-	if not enabled() or map_key() != "island" or z.boss_role != "" or z.row < 0 or z.row >= 6: return false
-	var boundary := float(water_column(z.row))
+func waterline(row: int) -> float:
+	var boundary := float(water_column(row))
 	if float(state.tide_at) >= 0:
 		var s = owner.get_ref()
 		var age: float = s.time - (float(state.tide_at) - TIDE_TURN_TIME)
-		var next: int = mini(7,FIRST_WATER[z.row]) if bool(state.tide_next) else FIRST_WATER[z.row]
+		var next: int = mini(7, FIRST_WATER[row]) if bool(state.tide_next) else FIRST_WATER[row]
 		boundary = lerpf(boundary,float(next),smoothstep(0.0, TIDE_TURN_TIME, age))
+	return boundary
+
+func over_water(z, _col: int) -> bool:
+	if not enabled() or map_key() != "island" or z.boss_role != "" or z.row < 0 or z.row >= ALL_LANES.size():
+		return false
+	var boundary := waterline(z.row)
 	return boundary < Geo.COLS - .001 and z.pos.x >= Geo.BOARD_X + boundary * Geo.CELL_W
 
-func island_arrival(type: String, row: int, wave_no: int, _weights: Array) -> Array:
-	if not enabled() or map_key() != "island" or type == "wave-herald": return [type, row, false]
-	var def: Dictionary = Content.ZOMBIES.get(type, {})
-	var wet_rows := ALL_LANES.filter(func(lane): return water_column(lane) < Geo.COLS)
-	var dry_rows := ALL_LANES.filter(func(lane): return water_column(lane) >= Geo.COLS)
-	var aquatic := bool(def.get("water_only", false))
-	var land_only: bool = bool(def.get("land_only", false)) or def.get("tier", "") == "h" or bool(def.get("large", false))
-	if aquatic:
-		if row not in wet_rows: row = wet_rows[rng.randi_range(0, wet_rows.size()-1)]
-	elif land_only and row not in dry_rows:
-		if not dry_rows.is_empty(): row = dry_rows[rng.randi_range(0, dry_rows.size()-1)]
-		else: type = "reedboat" if wave_no >= 3 and rng.randf() < .34 else "ghost"
-	elif row in wet_rows and wave_no >= 3 and rng.randf() < .22:
-		type = "reedboat"
-	return [type, row, false]
+func arrival_water_rows() -> Array:
+	return ALL_LANES.filter(func(lane): return waterline(int(lane)) < Geo.COLS - 0.001)
 
 func speed(z) -> float:
 	if not enabled() or z.boss_role != "" or z.type == "wave-herald": return 1.0
@@ -328,7 +327,6 @@ func speed(z) -> float:
 		var s = owner.get_ref()
 		var next := floori((z.pos.x - Geo.BOARD_X) / Geo.CELL_W) - 1
 		if next >= 0 and next < 9 and s.tiles[z.row][next].kind == "blocked": return 1.35
-	if z.type == "reef-haunter" and fogged(z): return 1.25
 	if map_key() == "water" and z.row in CHANNEL_ROWS and z.water_entered and not owner.get_ref()._guest_airborne(z):
 		return 1.2 if int(state.flow) * (1 if z.row == 1 else -1) > 0 else (.7 if int(state.flow) != 0 else 1.0)
 	return 1.0
@@ -337,14 +335,5 @@ func stop_position(z, next_x: float) -> float:
 	if not enabled() or map_key() != "cavern" or z.row != int(state.gate_row) or z.water_entered or z.boss_role != "": return next_x
 	var s = owner.get_ref()
 	if s.time >= float(state.gate_until) or s._guest_airborne(z): return next_x
-	var line := Geo.BOARD_X + 8.0 * Geo.CELL_W + 9.0
-	return maxf(next_x, line) if z.pos.x >= line else next_x
+	return maxf(next_x, CAVE_GATE_X) if z.pos.x >= CAVE_GATE_X else next_x
 
-func fogged(z) -> bool:
-	if not enabled() or map_key() != "island" or z.boss_role != "": return false
-	var s = owner.get_ref()
-	if s.time < float(state.fog_at) or s.time >= float(state.fog_until) or z.pos.x < Geo.BOARD_X + int(state.fog_col) * Geo.CELL_W: return false
-	return not s.plants.any(func(p): return not p.dead and p.pos.distance_to(z.pos) <= Geo.CELL_W * 1.3)
-
-func evade(z, delivery: String, true_sight: bool) -> bool:
-	return not true_sight and z.revealed_tier == 0 and delivery in ["pea", "star", "drift", "lob", "homing"] and fogged(z) and rng.randf() < .5

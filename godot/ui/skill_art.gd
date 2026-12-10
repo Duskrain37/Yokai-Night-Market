@@ -13,11 +13,15 @@ static func draw(canvas: CanvasItem, rect: Rect2, status: Dictionary, clock: flo
 		canvas.draw_arc(at,radius+3,-PI/2,TAU-PI/2,40,Color(1,.86,.52,.8),2,true)
 	var tex:=texture(String(status.get("icon","")))
 	if tex!=null:canvas.draw_texture_rect(tex,rect,false,Color.WHITE if ready else Color(.72,.77,.77,.9))
-	if left>0:
-		var remaining:=clampf(left/maxf(.01,float(status.get("cooldown",1))),0,1)
+	var remaining := clampf(left / maxf(.01, float(status.get("cooldown", 1))), 0.0, 1.0)
+	if remaining >= 0.999:
+		canvas.draw_circle(at, radius, Color(.025, .055, .065, .74))
+	elif remaining > 0.001:
 		var points:=PackedVector2Array([at])
 		var start:float=-PI/2+TAU*(1.0-remaining)
-		for i in 49:points.append(at+Vector2.from_angle(lerpf(start,TAU-PI/2,i/48.0))*radius)
+		var steps := maxi(2, ceili(remaining * 48.0))
+		for i in steps + 1:
+			points.append(at + Vector2.from_angle(lerpf(start, TAU - PI / 2.0, float(i) / steps)) * radius)
 		canvas.draw_colored_polygon(points,Color(.025,.055,.065,.74))
 		canvas.draw_arc(at,radius,-PI/2,start,48,Color("#f6d98b"),2.2,true)
 	elif not ready:canvas.draw_circle(at,radius,Color(.04,.07,.08,.35))

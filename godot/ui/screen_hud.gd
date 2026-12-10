@@ -6,6 +6,9 @@
 ##  * 所有数值（含教学文案里的升阶费用）都从数据表取，不再写死。
 extends Control
 const Art = preload("res://ui/market_art.gd")
+const SimingVisuals = preload("res://scripts/siming_visuals.gd")
+const EndlessUI = preload("res://ui/endless_ui.gd")
+const MarketConfirmation = preload("res://ui/market_confirmation.gd")
 
 var game = null
 var result_mode = false
@@ -43,6 +46,8 @@ var _tool_shovel: Button = null
 var _shovel_cursor: Image = null
 var _tool_cheat: Button = null
 var _fan: UpgradeFan = null
+var _confirmation: ColorRect
+var _pause_click_away: Node
 var _shell_panel: PanelContainer
 var _shell_host = null
 var _shell_value: Label
@@ -54,6 +59,9 @@ var _tutorial_label: Label = null
 var _tutorial_dots: Control = null
 var _tutorial_almanac: Button = null
 var _tutorial_help: Button = null
+var _tutorial_skip: Button = null
+var _tutorial_tasks_box: VBoxContainer = null
+var _tutorial_task_sig := ""
 var _wave_pips: Control = null
 var _danger: Control = null
 var _tooltip: Label = null
@@ -78,6 +86,8 @@ func _set_speed(value: float) -> void:
 		return
 	game.apply_speed(value)
 	game.set_setting("speed", value)
+	if game.tutorial_active and game.sim != null and not is_equal_approx(value, 1.0):
+		game.sim.tutorial_task("speed")
 	game.play_sfx("click")
 	refresh()
 
@@ -90,7 +100,9 @@ func step_speed(direction: int) -> void:
 
 func _refresh_speed_pills() -> void:
 	for pill in _speed_pills:
-		Ui.set_button_active(pill, is_equal_approx(game.speed, float(pill.get_meta("speed_value"))))
+		var active := is_equal_approx(game.speed, float(pill.get_meta("speed_value")))
+		if pill.get_meta("active", not active) != active:
+			Ui.set_button_active(pill, active)
 		pill.disabled = false
 
 
@@ -103,7 +115,12 @@ func _ready() -> void:
 	if pause_mode_ui:
 		_build_pause()
 		return
+	var realm_lights = preload("res://ui/lantern_realm_hud_fx.gd").new()
+	realm_lights.game = game
+	add_child(realm_lights)
 	_build_hud()
+	if _banner_band != null:
+		_banner_band.draw.connect(_draw_ultimate_banner)
 	refresh()
 
 
@@ -330,46 +347,102 @@ func _build_tutorial() -> void:
 	_tutorial_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	_tutorial_panel.anchor_left = 0.5
 	_tutorial_panel.anchor_right = 0.5
-	_tutorial_panel.offset_left = -430.0
-	_tutorial_panel.offset_right = 430.0
-	_tutorial_panel.offset_top = -149.0
-	_tutorial_panel.offset_bottom = -22.0
+	_tutorial_panel.offset_left = -410.0
+	_tutorial_panel.offset_right = 410.0
+	_tutorial_panel.offset_top = -186.0
+	_tutorial_panel.offset_bottom = -26.0
+	# 面板宽度写死一档，避免内容多少把整块面板拉偏。
+	_tutorial_panel.custom_minimum_size = Vector2(820, 0)
 	add_child(_tutorial_panel)
-	var row = Ui.hbox(14)
+	var row = Ui.hbox(16)
 	_tutorial_panel.add_child(row)
-	var column = Ui.vbox(4)
+	var column = Ui.vbox(6)
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(column)
 	_tutorial_label = Ui.strong("", 20, Ui.GOLD_BRIGHT)
 	_tutorial_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tutorial_label.custom_minimum_size.x = 620
 	column.add_child(_tutorial_label)
+	_tutorial_tasks_box = Ui.vbox(3)
+	column.add_child(_tutorial_tasks_box)
 	_tutorial_dots = Control.new()
 	_tutorial_dots.custom_minimum_size = Vector2(180, 12)
 	_tutorial_dots.draw.connect(_draw_tutorial_dots)
 	column.add_child(_tutorial_dots)
-	_tutorial_almanac = Ui.button("打开图鉴", 20, 138, 48, true)
-	_tutorial_almanac.pressed.connect(func(): game.open_almanac("plant", 1))
-	_tutorial_almanac.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_tutorial_almanac.hide()
-	var lesson_actions := Ui.vbox(6)
+	var lesson_actions := Ui.vbox(8)
 	row.add_child(lesson_actions)
+	_tutorial_almanac = Ui.button("打开图鉴" if game.mobile else "翻开门道考", 17, 132, 38, true)
+	_tutorial_almanac.pressed.connect(func():
+		if game.mobile:
+			game.open_almanac("plant")
+			game.sim.tutorial_task("almanac")
+		else:
+			game.open_almanac("guide"))
+	_tutorial_almanac.hide()
 	lesson_actions.add_child(_tutorial_almanac)
-	_tutorial_help = Ui.button("试用救急菜单", 17, 138, 36)
+	_tutorial_help = Ui.button("打开作弊菜单", 17, 132, 38)
 	_tutorial_help.pressed.connect(_toggle_cheat)
 	_tutorial_help.hide()
 	lesson_actions.add_child(_tutorial_help)
-	var quit = Ui.button("退出教程", 16, 110, 40)
-	quit.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var quit = Ui.button("退出教程", 15, 132, 32)
 	quit.pressed.connect(func(): game.back_to_menu())
-	row.add_child(quit)
+	lesson_actions.add_child(quit)
+	# 跳过教程放在卡槽正下方：玩家想走随时能走，不用先点暂停。
+	_tutorial_skip = Ui.button("跳过教程", 15, 118, 30)
+	_tutorial_skip.position = Vector2(741, 146)
+	_tutorial_skip.pressed.connect(_ask_skip_tutorial)
+	add_child(_tutorial_skip)
+	# 手机版是竖屏布局，这块留给它的「退出教程」，桌面版才在卡槽下露出来。
+	if game.mobile:
+		_tutorial_skip.hide()
+
+
+## 跳过之前先问一句：三课都能从开始界面重新进来，别让人以为再也看不到了。
+func _ask_skip_tutorial() -> void:
+	var shade := ColorRect.new()
+	shade.color = Color(0.02, 0.03, 0.04, 0.74)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_STOP
+	shade.z_index = 300
+	add_child(shade)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.add_child(center)
+	var panel := Ui.panel(0.98)
+	panel.custom_minimum_size = Vector2(560, 0)
+	center.add_child(panel)
+	var box := Ui.vbox(16)
+	panel.add_child(box)
+	box.add_child(Ui.title("要跳过教程吗", 30, Ui.GOLD_BRIGHT))
+	var text := Ui.label("跳过以后，随时能从开始界面的「训练与教程」重新进来。三课可以分开选，想补哪一课都行。", 18)
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	text.custom_minimum_size.x = 500
+	box.add_child(text)
+	var row := Ui.hbox(12)
+	box.add_child(row)
+	var back := Ui.button("返回", 19, 0, 48)
+	back.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	back.pressed.connect(func(): shade.queue_free())
+	row.add_child(back)
+	var skip := Ui.button("确定跳过", 19, 0, 48, true)
+	skip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	skip.pressed.connect(func(): shade.queue_free(); game.back_to_menu())
+	row.add_child(skip)
+	Art.enter(panel, 0.18)
 
 
 func _draw_tutorial_dots() -> void:
 	var sim: Sim = game.sim
 	if sim == null or sim.tutorial == null:
 		return
+	var lesson := int(sim.tutorial.get("lesson", 1))
 	var step = String(sim.tutorial["step"])
-	var order = ["collect", "plant", "upgrade", "wall", "battle", "almanac"]
+	var order: Array = ["collect", "plant", "upgrade", "wall", "battle", "finishing"]
+	if lesson == 2:
+		order = Sim.TUTORIAL_PLANT_CELLS.keys()
+		if step == "show": step = String(sim.tutorial.demo)
+	elif lesson == 3:
+		order = ["tasks"]
 	var index = order.find(step)
 	for i in order.size():
 		var color = Ui.GOLD if i <= index else Color(1, 1, 1, 0.25)
@@ -380,6 +453,9 @@ func _draw_tutorial_dots() -> void:
 func _draw_wave_pips() -> void:
 	var sim: Sim = game.sim
 	if sim == null or sim.training or sim.tutorial != null:
+		return
+	if sim.endless_active:
+		_draw_endless_status(sim)
 		return
 	var groups = Content.visible_wave_groups(sim.level, sim.displayed_wave_count())
 	if groups.is_empty():
@@ -431,6 +507,21 @@ func _draw_wave_flag(at: Vector2, active: bool, raised: bool) -> void:
 
 
 # ── 刷新 ────────────────────────────────────────────────────────────────────
+func _draw_endless_status(sim: Sim) -> void:
+	var resting: bool = sim.time < sim.endless_rest_until
+	var to_boss := 4 if resting else posmod(-sim.endless_wave, 4)
+	var caption := "整阵备战 · %d 秒" % ceili(sim.endless_rest_until - sim.time) if resting else (
+		"恶首临阵" if to_boss == 0 else "距恶首还剩 %d 波" % to_boss)
+	var font := Ui.medium_font()
+	var font_px := 19 if game.mobile else Ui.font_size(16)
+	_wave_pips.draw_string(font, Vector2(8, 18), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, font_px, Ui.GOLD_BRIGHT)
+	var pressure := sim.endless_pressure()
+	var multiplier := "%.2f" % pressure if pressure < 100000.0 else EndlessUI.compact(pressure)
+	var metrics := "压迫 %s×   纪录 %d 波" % [multiplier, sim.endless_record_best]
+	_wave_pips.draw_string(font, Vector2(8, 45), metrics, HORIZONTAL_ALIGNMENT_LEFT, -1,
+		Ui.fit_font(font, metrics, _wave_pips.size.x - 16, font_px), Ui.JADE_LIGHT)
+
+
 func refresh() -> void:
 	var sim: Sim = game.sim
 	if sim == null or result_mode:
@@ -439,48 +530,62 @@ func refresh() -> void:
 		_refresh_nightmare_limits(sim)
 	if _sun_label != null:
 		_sun_label.text = str(sim.sun)
-		_sun_label.add_theme_font_size_override("font_size", Ui.fit_font(Ui.medium_font(), _sun_label.text, 68, Ui.font_size(26)))
+		var font_size := Ui.fit_font(Ui.medium_font(), _sun_label.text, 68, Ui.font_size(26))
+		if _sun_label.get_theme_font_size("font_size") != font_size:
+			_sun_label.add_theme_font_size_override("font_size", font_size)
 	var total = int(sim.level.get("waves", []).size())
 	if _wave_label != null:
-		if sim.boss!=null:
-			_wave_label.text="第 %d 大波 · 恶首战" % Content.current_major_wave(sim.level,sim.displayed_wave_count())
+		var caption: String
+		if sim.endless_active:
+			caption = "无尽 · 第 %d 波" % maxi(1, sim.endless_wave)
+		elif sim.boss!=null:
+			caption = "第 %d 大波 · 恶首战" % Content.current_major_wave(sim.level, sim.displayed_wave_count())
 		elif bool(sim.level.get("special",false)):
-			_wave_label.text = "第 %d / %d 大波" % [Content.current_major_wave(sim.level, sim.displayed_wave_count()), Content.wave_groups(sim.level)]
+			caption = "第 %d / %d 大波" % [Content.current_major_wave(sim.level, sim.displayed_wave_count()), Content.wave_groups(sim.level)]
 			if sim.special_opening():
-				_wave_label.text += " · 布阵"
+				caption += " · 布阵"
 		elif sim.training:
-			_wave_label.text = "训练场 · 手动召唤"
+			caption = "训练场 · 手动召唤"
 		elif total == 0:
-			_wave_label.text = "教学关"
+			caption = "教学关"
 		else:
 			var groups = Content.wave_groups(sim.level)
 			var group_now = Content.current_major_wave(sim.level,sim.displayed_wave_count())
-			_wave_label.text = "第 %d / %d 大波 · 第 %d 拨" % [group_now, groups,
+			caption = "第 %d / %d 大波 · 第 %d 拨" % [group_now, groups,
 				Content.wave_sub(maxi(0,sim.wave_index-1))]
-		if not game.mobile:
-			_wave_label.text = _wave_label.text.replace(" · ", "\n")
+		_wave_label.text = caption if game.mobile else caption.replace(" · ", "\n")
 	if _danger!=null:
 		_danger.values=[Content.checkpoint_threat(sim.level, sim.special_bosses_completed)] if bool(sim.level.get("special",false)) else [float(sim.level.get("threat",0))]
 		_danger.queue_redraw()
 	if _wave_pips != null:
 		_wave_pips.queue_redraw()
+	if _tool_wave != null and sim.endless_active:
+		_tool_wave.disabled = not sim.endless_can_summon()
 	_refresh_speed_pills()
 	var placement := Vector4i(sim.wave_index, sim.plants.size(), sim.tiles.hash(), int(_has_shell_target(sim)))
 	if placement != _placement_signature:
 		_placement_signature = placement
 		_refresh_card_placement(sim)
 	for card in _card_nodes:
-		card.tooltip_text = String(_placement_warnings.get(card.card_id, Almanac.plant_pitch(card.card_id)))
-		if not game.mobile: card.tooltip_text = "快捷键 %s\n%s" % [card._key_caption(), card.tooltip_text]
-		card.state = _card_state(card.index)
-		card.queue_redraw()
-	if _tool_shovel != null:
+		var tip := String(_placement_warnings.get(card.card_id, Almanac.plant_pitch(card.card_id)))
+		if not game.mobile:
+			tip = "快捷键 %s\n%s" % [card._key_caption(), tip]
+		var state := _card_state(card.index)
+		if card.state != state or card.tooltip_text != tip or state.taught:
+			card.tooltip_text = tip
+			card.state = state
+			card.queue_redraw()
+	if _tool_shovel != null and _tool_shovel.get_meta("active", not shovel_mode) != shovel_mode:
 		Ui.set_button_active(_tool_shovel, shovel_mode)
 	if _hint_label != null:
-		_hint_label.text = "" if game.tutorial_active or not bool(game.settings.get("show_text_hints", true)) else _hint_text()
+		if sim.endless_active and sim.time < sim.endless_record_notice_until:
+			_hint_label.text = "刷新本关无尽纪录！"
+		else:
+			_hint_label.text = "" if game.tutorial_active or not bool(game.settings.get("show_text_hints", true)) else _hint_text()
 		_hint_label.get_parent().visible = not _hint_label.text.is_empty()
 	if _banner_label != null:
-		var banner_shift := 70.0 if sim.boss != null else 0.0
+		var ultimate := String(sim.banner.get("style", "")) == "ultimate"
+		var banner_shift := (70.0 if sim.boss != null else 0.0) + (18.0 if ultimate else 0.0)
 		_banner_band.offset_top = 128.0 + banner_shift
 		_banner_band.offset_bottom = 268.0 + banner_shift
 		_banner_sub.offset_top = 226.0 + banner_shift
@@ -489,7 +594,7 @@ func refresh() -> void:
 			var big = String(sim.banner["text"]) == "一大波恶客正在靠近"
 			var ceremony := bool(sim.banner.get("ceremony", false))
 			_banner_label.text = String(sim.banner["text"])
-			_banner_label.add_theme_font_size_override("font_size", Ui.font_size(64 if big else 46))
+			_banner_label.add_theme_font_size_override("font_size", Ui.font_size(58 if ultimate else (64 if big else 46)))
 			var span = 0.9 if big else 0.8
 			var a = clampf(float(sim.banner["t"]) / span, 0.0, 1.0)
 			_banner_label.modulate.a = a
@@ -499,7 +604,11 @@ func refresh() -> void:
 				_banner_sub.text = String(sim.banner.subtitle)
 			_banner_sub.modulate.a = a
 			_banner_band.visible = big or ceremony
-			_banner_band.modulate.a = a * 0.85
+			var band_color := Color(0.02, 0.03, 0.04, 0.80) if game.mobile else Color(0.02, 0.02, 0.03, 0.78)
+			_banner_band.color = Color.TRANSPARENT if ultimate else band_color
+			_banner_band.modulate.a = a if ultimate else a * 0.85
+			if ultimate:
+				_banner_band.queue_redraw()
 		else:
 			_banner_label.modulate.a = 0.0
 			_banner_sub.modulate.a = 0.0
@@ -509,6 +618,7 @@ func refresh() -> void:
 	if focus_plant != null and (focus_plant.dead or not sim.plants.has(focus_plant)):
 		close_fan()
 	elif _fan != null:
+		_fan.refresh_ultimate(game.active_skill_panel_enabled())
 		# 只有面板内容真的变了才重建：每帧重建会让按钮在按下与松开之间被释放，点不动。
 		var signature = _fan_signature()
 		if signature != _fan_sig:
@@ -518,6 +628,15 @@ func refresh() -> void:
 			close_fan()
 		else:
 			_shell_value.text = "耐久 %d / %d" % [ceili(_shell_host.shell), ceili(_shell_host.shell_max)]
+
+
+func _draw_ultimate_banner() -> void:
+	if game.sim == null:
+		return
+	var banner: Dictionary = game.sim.banner
+	if String(banner.get("style", "")) == "ultimate":
+		var stage := 1.0 - float(banner.t) / maxf(.01, float(banner["max"]))
+		SimingVisuals.banner(_banner_band, _banner_band.size, stage)
 
 
 ## 失败建议要对着这一夜真实发生过的事说。按"最该先改的那一件"排：
@@ -583,6 +702,8 @@ func _format_speed(value: float) -> String:
 
 func _hint_text() -> String:
 	var sim: Sim = game.sim
+	if sim.endless_active:
+		return "可继续布阵，点「唤波」提前开战。" if sim.time < sim.endless_rest_until else ""
 	if sim.boss!=null:
 		if sim.boss.id == "magistrate-bound":
 			return "守住恶首所在的两行。鬼官受限时只会点名，无法发动重判或号令。"
@@ -636,6 +757,7 @@ func _card_state(index: int) -> Dictionary:
 	return {
 		"cooldown": cooldown,
 		"price":price,
+		"dawn":sim.is_dawn_active(),
 		"discount":int(card.get("discount",0)),
 		"cooldown_max": maxf(0.1, float(def["cooldown"])),
 		"affordable": affordable,
@@ -650,7 +772,12 @@ func _card_state(index: int) -> Dictionary:
 func _card_is_taught(card_id: String) -> bool:
 	if not game.tutorial_active or game.sim == null:
 		return false
-	match game.sim.tutorial_step():
+	var lesson := int(game.sim.tutorial.get("lesson", 1))
+	var step = game.sim.tutorial_step()
+	if lesson == 2:
+		# 第二课每一步只认一株，正好拿来给卡牌描边。
+		return card_id == step
+	match step:
 		"plant":
 			return card_id == "shooter"
 		"wall":
@@ -658,38 +785,109 @@ func _card_is_taught(card_id: String) -> bool:
 	return false
 
 
+const TUTORIAL_PLANT_TEXT := {
+	"lantern": ["产能 · 红灯笼", "请红灯笼站在金框里。等一会儿，点它吐出来的香火。"],
+	"wall": ["防御 · 石磨", "把石磨放到金框里。它能拦住来咬草木的恶客。"],
+	"shooter": ["射弹 · 签筒", "把签筒摆在石磨后面的金框里。它会把竹签直直射出去。"],
+	"lobber": ["抛弹 · 汤圆仔", "打在牌上的竹签伤不到持牌鬼的身子。把汤圆仔摆进金框，看汤圆从盾牌上面飞过去。"],
+	"censer": ["群攻 · 香炉", "把香炉摆进金框。恶客靠得近，一团香雾就能打到好几个。"],
+	"umbrella": ["近战 · 纸伞", "请纸伞站在金框里。恶客走到它跟前，伞会一下子收住它。"],
+	"bomb": ["灰烬 · 爆竹", "三位恶客正在金框旁边原地踏步。把爆竹摆进金框，一次炸到三个。"],
+	"cat": ["追魂 · 狐尾灯", "把狐尾灯摆进金框。它能追着别行的恶客打。"],
+	"torch": ["辅助 · 炭火盆", "把炭火盆放到签筒前面的金框。看看竹签穿过火盆后有什么变化。"],
+	"done": ["这一课成了", "每种草木都有合适的位置。遇到不同的恶客，可以换一种办法。"],
+}
+
+const TUTORIAL_DEMO_TEXT := {
+	"lantern": ["香火飘出来了", "红灯笼会一直产香火。收下香火，才能请更多草木。"],
+	"wall": ["石磨把恶客拦住了", "看石磨头顶的耐久。恶客咬它的时候，后面的格子还很安全。"],
+	"shooter": ["竹签飞过了石磨", "签筒能隔着友方草木打。竹签先打持牌鬼的盾牌，看它的身子还没受伤。"],
+	"lobber": ["汤圆翻过盾牌", "看汤圆落下的位置。持牌鬼的耐久会掉，盾牌还在它手里。"],
+	"censer": ["一阵香雾打中一群", "靠香炉近的恶客会一起受伤，旁边一行也能沾到香雾。"],
+	"umbrella": ["纸伞正在收妖", "普通恶客一靠近，就会被纸伞吞进伞里。碰上大型恶客，纸伞只能咬它。"],
+	"bomb": ["爆竹炸开了", "爆竹只响一次，炸完会退场。灰烬草木适合留来救急。"],
+	"cat": ["火灵追到另一行", "狐尾灯看见了别行的恶客，打出去的火灵会拐弯追过去。"],
+	"torch": ["竹签带上了火", "炭火盆把经过它的竹签点着。不同的辅助草木各有各的帮法。"],
+}
+
+
 func _refresh_tutorial() -> void:
 	var sim: Sim = game.sim
 	if sim.tutorial == null:
 		return
+	var lesson := int(sim.tutorial.get("lesson", 1))
 	var step = String(sim.tutorial["step"])
 	var cost = Upgrades.tier_cost("shooter", 1, 1)
 	var wall_cost = int(Content.PLANTS["wall"]["cost"])
-	var copy = {
-		"collect": ["第一步 · 收下这团香火",
-			"街上那团金色的是香火，点一下收下。教学里的这团不会自己消失。"],
-		"plant": ["第二步 · 请一株签筒出摊",
-			"点最上面那一排、正发着光的「签筒」牌，再点靠后的空格放下它。签筒只打本行前方。"],
-		"upgrade": ["第三步 · 给签筒升阶",
-			"点签筒，在「连发」扇叶花 %d 香火。升阶能让一株草木多做事。每株最多学两路，只有一路能练到三阶，落子前先想它要守哪一行。" % cost],
-		"wall": ["第四步 · 请石磨挡在前面",
-			"光在闪的「石磨」牌点一下，种在签筒前面那一格（%d 香火）。它不打人，它负责挨咬。" % wall_cost],
-		"battle": ["第五步 · 看它们自己出手",
-			"恶客从右边过来。石磨挡住它，签筒自动瞄准开火。"],
-		"finishing": ["守住了", "接下来看看草木还有哪些本事。"],
-		"almanac": ["第六步 · 出摊前再看一眼",
-			"每周初夜较为平和，适合熟悉新的摊面。第二至第四夜，各有不同的来客和难题；到了第五夜，老面孔会一起上门，恶首也将现身。开张前，先看看今夜会遇到谁。\n实在守不住时，从暂停进设置开启「作弊菜单」，回战场点「作弊」，可以补些香火，慢慢试出适合自己的布阵。右侧可以先试，再翻图鉴看签筒的进化。"],
-		"done": ["这一课成了", "收香火、出输出、挡怪、升阶——四样都在手上了。"],
-	}
+	var copy := {}
+	if lesson == 1:
+		copy = {
+			"collect": ["第一步 · 先把这团香火收下",
+				"街上那团发亮的东西就是香火，点一下就能收进账。这一课里它不会自己消失，不用着急。"],
+			"plant": ["第二步 · 请一株签筒出摊",
+				"点最上面那排正在发光的「签筒」，再点靠后的一个空格把它种下。签筒只打自己这一行、正前方的一条线，站在它前面的恶客才够得着。"],
+			"upgrade": ["第三步 · 给签筒升一阶",
+				"点一下签筒，在展开的扇叶里选「连发」，花 %d 香火。升阶是这游戏最要紧的事：一株草木最多学两路，只有一路能练到三阶，落子之前先想清楚它要守哪一行。" % cost],
+			"wall": ["第四步 · 请石磨挡在前面",
+				"点正在发光的「石磨」，种在签筒右边那一格，花 %d 香火。石磨自己不打人，它的用处是站在前面挨咬，让后面的签筒安心出手。" % wall_cost],
+			"battle": ["第五步 · 看它们自己干活",
+				"恶客从右边过来了。石磨会拦住它，签筒会自动朝它开火。这一步你只要看着就行。"],
+			"finishing": ["守住了",
+				"接下来看看草木还有哪些别的本事。"],
+			"done": ["这一课成了",
+				"收香火、请草木、升阶、挡在前面，四件事都在手上了。"],
+		}
+	elif lesson == 2:
+		copy = TUTORIAL_PLANT_TEXT if step != "show" else {"show": TUTORIAL_DEMO_TEXT.get(String(sim.tutorial.demo), [])}
+	else:
+		copy = {
+			"tasks": ["第三课 · 去哪里找玩法",
+				"图鉴能查草木和恶客的本事。想换难度，可以在开战前回到封面，打开设置再选。" if game.mobile else
+				"图鉴的「门道考」讲地图、伤害和进化。想换难度，可以在开战前回到封面，打开设置再选。"],
+			"done": ["这一课成了",
+				"想再看草木和恶客的本事，可以从封面或暂停菜单打开图鉴。" if game.mobile else
+				"以后遇到新规则，可以从封面或暂停菜单打开图鉴，翻到门道考。"],
+		}
 	var entry: Array = copy.get(step, ["", ""])
 	if _tutorial_label != null:
 		_tutorial_label.text = "%s\n%s" % [entry[0], entry[1]]
 	if _tutorial_almanac != null:
-		_tutorial_almanac.visible = step == "almanac"
-		_tutorial_help.visible = step == "almanac"
-		_tutorial_panel.offset_top = -235.0 if step == "almanac" else -149.0
+		_tutorial_almanac.visible = lesson == 3 and step == "tasks"
+	if _tutorial_help != null:
+		_tutorial_help.visible = lesson == 3 and step == "tasks"
+	if _tutorial_panel != null:
+		_tutorial_panel.offset_top = -326.0 if lesson == 3 else -186.0
+	_refresh_tutorial_tasks(sim, lesson)
 	if _tutorial_dots != null:
 		_tutorial_dots.queue_redraw()
+
+
+## 只有任务状态变化才重建清单。
+func _refresh_tutorial_tasks(sim: Sim, lesson: int) -> void:
+	if _tutorial_tasks_box == null:
+		return
+	_tutorial_tasks_box.visible = lesson == 3
+	if lesson != 3:
+		return
+	var tasks: Dictionary = sim.tutorial["tasks"]
+	var sig := "%s|%s|%s" % [bool(tasks["almanac"]), bool(tasks["cheat"]), bool(tasks["speed"])]
+	if sig == _tutorial_task_sig:
+		return
+	_tutorial_task_sig = sig
+	for child in _tutorial_tasks_box.get_children():
+		child.free()
+	var items := [
+		["almanac", "打开图鉴，翻一翻草木和恶客" if game.mobile else "打开图鉴的「门道考」"],
+		["cheat", "打开作弊菜单，看看能调什么"],
+		["speed", "把战斗速度切到 2 倍"],
+	]
+	for item in items:
+		var done := bool(tasks.get(String(item[0]), false))
+		var line := Ui.label(("已经会了：" if done else "还没试：") + String(item[1]), 17,
+			Ui.JADE_LIGHT if done else Ui.TEXT_DIM)
+		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		line.custom_minimum_size.x = 620
+		_tutorial_tasks_box.add_child(line)
 
 
 # ── 点击与选择 ──────────────────────────────────────────────────────────────
@@ -697,17 +895,19 @@ func _on_card(index: int) -> void:
 	var sim: Sim = game.sim
 	if sim == null:
 		return
-	if game.tutorial_active:
+	if game.tutorial_active and sim.tutorial_lesson == 2 and not _card_is_taught(String(sim.cards[index].id)):
+		return
+	if game.tutorial_active and int(sim.tutorial.get("lesson", 1)) == 1:
 		var step = sim.tutorial_step()
 		if step == "collect":
-			sim.deny("先收下那团香火", _mouse())
+			sim.deny("先把那团香火收下", _mouse())
 			return
 		var picked = String(sim.cards[index]["id"])
 		if step == "plant" and picked != "shooter":
-			sim.deny("先种下签筒", _mouse())
+			sim.deny("这一课先请签筒出摊", _mouse())
 			return
 		if step == "upgrade":
-			sim.deny("先点那株签筒，给它升一级", _mouse())
+			sim.deny("先点一下那株签筒，给它升一阶", _mouse())
 			return
 		if step == "wall" and picked != "wall":
 			sim.deny("这一步请石磨出摊", _mouse())
@@ -747,7 +947,7 @@ func _on_quick_wave() -> void:
 	var sim: Sim = game.sim
 	if sim == null:
 		return
-	if not sim.summon_next_wave():
+	if not sim.summon_next_wave() and not sim.endless_active:
 		sim.deny("已无后续波次", _mouse())
 	refresh()
 
@@ -785,7 +985,7 @@ func try_open_menu(plant, at: Vector2) -> void:
 	if String(plant.type) == "kelp":
 		sim.deny("缠魂藻一次即沉，无法升阶", at)
 		return
-	if Upgrades.paths_for(String(plant.type)).is_empty():
+	if not plant.is_ultimate and Upgrades.paths_for(String(plant.type)).is_empty():
 		sim.deny("此物无法升阶", at)
 		focus_plant = plant
 		_build_fan(plant, at)
@@ -796,6 +996,10 @@ func try_open_menu(plant, at: Vector2) -> void:
 
 
 func close_fan() -> void:
+	if is_instance_valid(_confirmation) and not pause_mode_ui:
+		_confirmation.hide()
+		_confirmation.queue_free()
+		_confirmation = null
 	if _shell_panel != null and is_instance_valid(_shell_panel):
 		_shell_panel.hide()
 		_shell_panel.queue_free()
@@ -843,6 +1047,7 @@ func _build_fan(plant, at: Vector2) -> void:
 	_fan.sim = game.sim
 	_fan.picked.connect(_on_fan_pick)
 	_fan.skill_picked.connect(_on_active_skill)
+	_fan.ultimate_picked.connect(_confirm_ultimate)
 	_fan.dismissed.connect(close_fan)
 	add_child(_fan)
 	_sync_fan()
@@ -857,6 +1062,7 @@ func _sync_fan() -> void:
 		return
 	var sim: Sim = game.sim
 	var entries: Array = []
+	var skill := sim.active_skill_status(plant)
 	for path in Upgrades.paths_for(String(plant.type)):
 		var status = sim.upgrade_status(plant,int(path["id"]))
 		var cost = int(status["cost"]) if bool(status["ok"]) else 0
@@ -882,10 +1088,11 @@ func _sync_fan() -> void:
 			"affordable": sim.sun >= cost,
 			"next_name": next_name,
 			"next_desc": next_desc,
-			"has_skill": bool(sim.active_skill_status(plant).unlocked) and int(sim.active_skill_status(plant).path)==int(path.id),
+			"has_skill": bool(skill.unlocked) and int(skill.path) == int(path.id),
 			"panel_enabled": game.active_skill_panel_enabled(),
 		})
 	_fan.entries = entries
+	_fan.refresh_ultimate(game.active_skill_panel_enabled())
 	_fan.queue_redraw()
 	_fan_sig = _fan_signature()
 
@@ -902,15 +1109,60 @@ func _fan_signature() -> String:
 		var affordable = sim.sun >= cost if cost >= 0 else false
 		parts.append("%d:%d:%s:%d:%s" % [int(path["id"]), int(status["tier"]),
 			str(bool(status["ok"])), cost, str(affordable)])
-	parts.append(str(int(ceil(plant.hp))))
-	parts.append(str(plant.shell > 0.0))
-	parts.append(str(sim.active_skill_status(plant)))
+	var skill := sim.active_skill_status(plant)
+	parts.append(str(skill.unlocked))
+	parts.append(str(skill.path))
 	parts.append(str(game.settings.get("active_skill_mode","both")))
+	parts.append(str(sim.is_dawn_active()))
 	return "|".join(parts)
 
 
 func _on_fan_pick(path_id: int) -> void:
 	_on_upgrade(focus_plant, path_id)
+
+
+func _confirm_ultimate() -> void:
+	var sim: Sim = game.sim
+	var plant = focus_plant
+	var status := sim.ultimate_status(plant)
+	if not bool(status.get("ready", false)) or is_instance_valid(_confirmation):
+		return
+	var description := ("确认后会献祭场上所有同种草木。你选中的%s留在原地完成进化，其余 %d 株会消失。\n\n" +
+		"消耗 %d 香火。预计愿能 %d。所选草木的龟甲罩和脚下的夜莲会保留。") % [
+		plant.def.name, status.sacrifice_count, status.cost, status.power]
+	var modal := _ask("终极进化 · %s" % Ultimates.DEFINITIONS[plant.type].name, description, "确认进化")
+	modal.accepted.connect(func():
+		_confirmation = null
+		var outcome := sim.evolve_ultimate(plant)
+		if bool(outcome.get("ok", false)):
+			close_fan()
+		else:
+			sim.deny(String(outcome.get("reason", "进化条件已变化")), plant.pos)
+		refresh())
+
+
+func _ask(heading: String, description: String, action: String) -> MarketConfirmation:
+	var modal := MarketConfirmation.new()
+	modal.heading = heading
+	modal.description = description
+	modal.action = action
+	modal.mobile = game.mobile
+	_confirmation = modal
+	modal.dismissed.connect(func(): _confirmation = null)
+	add_child(modal)
+	return modal
+
+
+func confirm_cash_out() -> void:
+	if is_instance_valid(_confirmation):
+		return
+	if is_instance_valid(_pause_click_away):
+		_pause_click_away.set_process_input(false)
+	var modal := _ask("收摊结账", "结束本次无尽守夜，按当前已清波数记入战绩。", "确认收摊")
+	modal.dismissed.connect(func():
+		if is_instance_valid(_pause_click_away):
+			_pause_click_away.set_process_input(true))
+	modal.accepted.connect(func(): game.finish_endless_run())
 
 
 func _on_upgrade(plant, path_id: int) -> void:
@@ -931,7 +1183,7 @@ func _mouse() -> Vector2:
 
 # ── 作弊 ────────────────────────────────────────────────────────────────────
 func blocks_simulation() -> bool:
-	return cheat_open
+	return cheat_open or is_instance_valid(_confirmation)
 
 
 func set_cheats_enabled(enabled: bool) -> void:
@@ -946,6 +1198,8 @@ func _toggle_cheat() -> void:
 	if cheat_open:
 		close_fan()
 		_build_cheat()
+		if game.tutorial_active and game.sim != null:
+			game.sim.tutorial_task("cheat")
 	elif _cheat_panel != null:
 		_cheat_panel.queue_free()
 		_cheat_panel = null
@@ -1034,6 +1288,7 @@ func _build_misc_tab(box: VBoxContainer) -> void:
 		tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		box.add_child(tip)
 	if sim.training:
+		rows.append(["所有草木愿力+100", sim.grant_training_wish])
 		rows.append(["无冷却 %s" % ("已开" if sim.no_cooldown else "已关"), func():
 			sim.no_cooldown = not sim.no_cooldown
 			game.training["cooldown_locked"] = not sim.no_cooldown
@@ -1049,7 +1304,7 @@ func _build_misc_tab(box: VBoxContainer) -> void:
 		rows.append(["退回选草", func():
 			game.show_prep(Content.level_id_for(int(game.training.get("day", 1))), true,
 				int(game.training.get("day", 1)))])
-	elif not game.tutorial_active:
+	elif not game.tutorial_active and not sim.endless_active:
 		rows.append(["直接结算为胜", func():
 			game.finish_run(true)])
 	for row in rows:
@@ -1140,7 +1395,7 @@ func _build_pause() -> void:
 	panel.offset_top = -215.0
 	panel.offset_bottom = 215.0
 	add_child(panel)
-	preload("res://ui/click_away.gd").attach(self, panel, resume)
+	_pause_click_away = preload("res://ui/click_away.gd").attach(self, panel, resume)
 	var box = Ui.vbox(12)
 	panel.add_child(box)
 	var head = Ui.hbox(10)
@@ -1161,8 +1416,9 @@ func _build_pause() -> void:
 	settings.pressed.connect(func(): game.open_settings())
 	tools.add_child(settings)
 	for button in [almanac,settings]:button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	var restart = Ui.button("重新开始这一夜", 17, 300, 42)
-	restart.pressed.connect(func(): game.restart_run())
+	var endless: bool = game.sim != null and game.sim.endless_active
+	var restart = Ui.button("收摊结账" if endless else "重新开始这一夜", 17, 300, 42)
+	restart.pressed.connect(confirm_cash_out if endless else game.restart_run)
 	box.add_child(restart)
 	var footer = Ui.hbox(10)
 	box.add_child(footer)
@@ -1199,6 +1455,9 @@ func _build_result() -> void:
 	var box = Ui.vbox(10)
 	panel.add_child(box)
 	Art.enter(panel, 0.32)
+	if result.has("endless"):
+		_build_endless_result(box)
+		return
 	var head = Ui.hbox(14)
 	box.add_child(head)
 	var emblem = Control.new()
@@ -1216,7 +1475,7 @@ func _build_result() -> void:
 	var level = Content.get_level(int(result.get("level_id", 1)))
 	var subtitle = "%s·%s · %s" % [level["day_name"], level["day_sub"], level["name"]]
 	if bool(result.get("tutorial", false)):
-		subtitle = "新手教程"
+		subtitle = "新手教程 · 第 %d 课" % clampi(int(result.get("tutorial_lesson", 1)), 1, 3)
 	elif bool(result.get("training", false)):
 		subtitle = "训练场"
 	titles.add_child(Ui.label(subtitle, 18, Ui.TEXT_DIM))
@@ -1302,7 +1561,13 @@ func _build_result() -> void:
 	detail_box.add_child(Ui.spacer(6))
 	var comment = ""
 	if bool(result.get("tutorial", false)):
-		comment = "灯、签、磨都齐了。夜市的路还长，慢慢守。"
+		match clampi(int(result.get("tutorial_lesson", 1)), 1, 3):
+			2:
+				comment = "五种草木的脾气都见过了。下一课讲摊外的几件事。"
+			3:
+				comment = "三课都上完了。挑一夜出摊吧，往后守不住还能回来重看。"
+			_:
+				comment = "灯、签、磨都齐了。下一课看看草木还有哪些别的本事。"
 	elif won:
 		comment = "灯还亮着，今夜收摊。"
 		if game.sim.difficulty=="nightmare":
@@ -1318,20 +1583,31 @@ func _build_result() -> void:
 	row1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_child(row1)
 	if bool(result.get("tutorial", false)):
+		var lesson := clampi(int(result.get("tutorial_lesson", 1)), 1, 3)
+		if lesson < 3:
+			var next = Ui.button("开始下一关教程", 23, 268, 56, true)
+			next.set_meta("primary", true)
+			next.pressed.connect(func(): game.start_tutorial(lesson + 1))
+			row1.add_child(next)
 		var again = Ui.button("再练一次", 17, 164, 44)
-		again.pressed.connect(func(): game.start_battle(0, ["shooter"], "tutorial"))
+		again.pressed.connect(func(): game.start_tutorial(lesson))
 		row1.add_child(again)
-		# 教程结束后直接把人带进正式第一夜，而不是又扔回封面（另一个"回到封面"在下一行）
-		var first = Ui.button("开始第一夜", 23, 242, 56, true)
-		first.pressed.connect(func(): game.show_prep(1))
-		row1.add_child(first)
+		var leave = Ui.button("退出教程", 17, 164, 44)
+		leave.pressed.connect(func(): game.back_to_menu())
+		row1.add_child(leave)
 	else:
-		var retry = Ui.button("再来一次", 18 if won else 23, 152 if won else 230, 44 if won else 56, not won)
+		var can_continue: bool = game.can_start_endless()
+		if can_continue:
+			var endless_button := Ui.button("再守无尽", 23, 188, 56, true)
+			endless_button.set_meta("primary", true)
+			endless_button.pressed.connect(game.start_endless)
+			row1.add_child(endless_button)
+		var retry = Ui.button("再来一次", 18 if won else 23, 132 if won else 230, 44 if won else 56, not won)
 		retry.pressed.connect(func(): game.restart_run())
 		row1.add_child(retry)
 		if won:
 			var next_level = Content.next_story_level(int(result.get("level_id",1)))
-			var next = Ui.button("下一夜", 23, 224, 56, true)
+			var next = Ui.button("下一夜", 21, 155, 56, not can_continue)
 			next.disabled = next_level<=0
 			next.pressed.connect(func(): game.show_prep(next_level))
 			row1.add_child(next)
@@ -1352,6 +1628,30 @@ func _build_result() -> void:
 	menu.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	menu.pressed.connect(func(): game.back_to_menu())
 	row2.add_child(menu)
+
+
+func _build_endless_result(box: VBoxContainer) -> void:
+	var report: Dictionary = result.endless
+	box.add_child(Ui.title("无尽结算", 44, Ui.GOLD_BRIGHT))
+	box.add_child(Ui.strong(EndlessUI.result_heading(report), 24, Ui.JADE_LIGHT))
+	if bool(report.get("new_record", false)):
+		box.add_child(Ui.strong("新纪录", 23, Ui.GOLD_BRIGHT))
+	box.add_child(Ui.hline(Ui.GOLD_DIM))
+	for text in EndlessUI.result_lines(report):
+		if not text.is_empty():
+			var label := Ui.label(text, 23)
+			label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			box.add_child(label)
+	var spring := Control.new()
+	spring.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	box.add_child(spring)
+	var actions := Ui.hbox(12)
+	box.add_child(actions)
+	for action in [["再来一次", game.restart_run], ["换一夜", game.show_levels], ["回到封面", game.back_to_menu]]:
+		var button := Ui.button(action[0], 21, 0, 54, action[0] == "再来一次")
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.pressed.connect(action[1])
+		actions.add_child(button)
 
 
 # ── 卡槽控件 ────────────────────────────────────────────────────────────────
@@ -1383,6 +1683,8 @@ class CardButton extends Control:
 		mouse_exited.connect(func(): hovered = false; queue_redraw())
 		focus_entered.connect(queue_redraw)
 		focus_exited.connect(queue_redraw)
+		resized.connect(queue_redraw)
+		theme_changed.connect(queue_redraw)
 
 	func _gui_input(event: InputEvent) -> void:
 		if event.is_action_pressed("ui_accept") or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
@@ -1392,6 +1694,7 @@ class CardButton extends Control:
 	func _draw() -> void:
 		var rect = Rect2(Vector2.ZERO, size)
 		var def: Dictionary = Content.PLANTS[card_id]
+		var dawn: bool = state.get("dawn", false)
 		if hud.game.mobile:
 			Ui.draw_plate(self, rect, Color("#11222b"), Ui.GOLD if state.get("selected", false) else Ui.GOLD_DIM, 14, 2)
 			Ui.draw_plant_icon(self, card_id, Rect2(6, 4, size.x - 12, 78), Color.WHITE if state.get("affordable", true) else Color(0.55, 0.55, 0.55))
@@ -1400,6 +1703,8 @@ class CardButton extends Control:
 			if cooldown > 0:
 				Ui.draw_plate(self, Rect2(0, 0, size.x, size.y * clampf(cooldown / float(state.get("cooldown_max", 1.0)), 0, 1)), Color(0, 0, 0, 0.6), Color.TRANSPARENT, 14, 0)
 			if state.get("no_placement", false): draw_string(Ui.body_font(), Vector2(0, 32), "无落点", HORIZONTAL_ALIGNMENT_CENTER, size.x, 26, Ui.WARN)
+			if dawn:
+				_dawn_badge(true)
 			return
 		draw_style_box(MarketArt.surface("card", "hover" if hovered else "normal", Vector2.ZERO), rect)
 		var selected = bool(state.get("selected", false))
@@ -1415,7 +1720,7 @@ class CardButton extends Control:
 		var name_size = mini(Ui.font_size(14), int((size.x - 8) / maxi(1, name_text.length())))
 		draw_string(Ui.body_font(), Vector2(0, size.y - 27), name_text, HORIZONTAL_ALIGNMENT_CENTER, size.x, name_size, Ui.TEXT)
 		draw_line(Vector2(10, size.y - 21), Vector2(size.x - 10, size.y - 21), Color(Ui.GOLD_DIM, 0.35), 1, true)
-		draw_string(Ui.medium_font(), Vector2(0, size.y - 7), str(int(state.get("price",def.cost))), HORIZONTAL_ALIGNMENT_CENTER, size.x, 16, Ui.JADE_LIGHT if int(state.get("discount",0))>0 else (Ui.GOLD_BRIGHT if affordable else Ui.BAD))
+		draw_string(Ui.medium_font(), Vector2(0, size.y - 7), str(int(state.get("price",def.cost))), HORIZONTAL_ALIGNMENT_CENTER, size.x, 16, Color("#ffe4a6") if dawn else (Ui.JADE_LIGHT if int(state.get("discount",0))>0 else (Ui.GOLD_BRIGHT if affordable else Ui.BAD)))
 		var key_text = _key_caption()
 		var key_width = Ui.body_font().get_string_size(key_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
 		var key_size = mini(10, floori(10 * minf(1.0, (size.x - 14) / maxf(1, key_width))))
@@ -1428,8 +1733,22 @@ class CardButton extends Control:
 		if bool(state.get("no_placement", false)):
 			Ui.draw_plate(self, Rect2(4, 4, size.x - 8, 20), Color("#3c251c"), Ui.GOLD_DIM, 2, 1)
 			draw_string(Ui.body_font(), Vector2(0, 19), "暂无落点", HORIZONTAL_ALIGNMENT_CENTER, size.x, 12, Ui.WARN)
+		elif dawn:
+			_dawn_badge(false)
+
+	func _dawn_badge(mobile: bool) -> void:
+		var width := 48.0 if mobile else 27.0
+		var area := Rect2(size.x - width - 5, 5, width, 22.0 if mobile else 15.0)
+		Ui.draw_plate(self, area, Color("#46291b"), Color("#e3ae60"), 3, 1)
+		draw_string(Ui.medium_font(), area.position + Vector2(0, area.size.y - 3), "八折",
+			HORIZONTAL_ALIGNMENT_CENTER, area.size.x, 18 if mobile else 11, Ui.GOLD_BRIGHT)
 
 func _on_active_skill() -> void:
 	if focus_plant==null:return
 	if not game.active_skill_panel_enabled():game.sim.deny("当前仅开启右键图标施放",focus_plant.pos);return
-	game.sim.activate_skill(focus_plant);_sync_fan();refresh()
+	var ultimate: bool = focus_plant.is_ultimate
+	var activated: bool = game.sim.activate_skill(focus_plant)
+	if activated and ultimate and game.mobile:
+		close_fan()
+	_sync_fan()
+	refresh()

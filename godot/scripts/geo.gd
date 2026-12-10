@@ -69,13 +69,13 @@ const STAGES = {
 		"near_half": 640.0, "far_scale": 0.94, "near_scale": 1.04},
 }
 
-static var STAGE_CX = (BOARD_X + BOARD_W * 0.5)
-static var STAGE_FAR_Y = BOARD_Y
-static var STAGE_NEAR_Y = BOARD_Y + BOARD_H
-static var STAGE_FAR_HALF_W = BOARD_W * 0.5
-static var STAGE_NEAR_HALF_W = BOARD_W * 0.5
-static var STAGE_FAR_SCALE = 1.0
-static var STAGE_NEAR_SCALE = 1.0
+static var STAGE_CX := BOARD_X + BOARD_W * 0.5
+static var STAGE_FAR_Y := BOARD_Y
+static var STAGE_NEAR_Y := BOARD_Y + BOARD_H
+static var STAGE_FAR_HALF_W := BOARD_W * 0.5
+static var STAGE_NEAR_HALF_W := BOARD_W * 0.5
+static var STAGE_FAR_SCALE := 1.0
+static var STAGE_NEAR_SCALE := 1.0
 ## 逐行的上下边界与半宽（空 = 用 far_y/near_y 均匀等分）
 static var BANDS: Array = []
 static var HALVES: Array = []
@@ -126,19 +126,19 @@ static func row_depth(row: int, rows: int) -> float:
 
 ## 平面坐标 → 屏幕坐标（绘制用；逻辑层不要依赖它）。
 static func to_screen(pos: Vector2, rows: int = 0) -> Vector2:
-	var u = (pos.x - BOARD_X) / BOARD_W
+	var u := (pos.x - BOARD_X) / BOARD_W * 2.0 - 1.0
 	if rows > 0 and BANDS.size() == rows + 1:
-		var cell = BOARD_H / float(rows)
-		var f = clampf((pos.y - BOARD_Y) / cell, 0.0, float(rows))
-		var idx = mini(int(f), rows - 1)
-		var k = f - float(idx)
-		var y = lerpf(float(BANDS[idx]), float(BANDS[idx + 1]), k)
-		var half = lerpf(float(HALVES[idx]) if HALVES.size() == rows + 1 			else half_width_at_depth((float(idx) + 0.5) / rows),
-			float(HALVES[idx + 1]) if HALVES.size() == rows + 1 			else half_width_at_depth((float(idx) + 1.5) / rows), k)
-		return Vector2(STAGE_CX + (u * 2.0 - 1.0) * half, y)
-	var t = clampf((pos.y - BOARD_Y) / BOARD_H, -0.4, 1.4)
-	var half = half_width_at_depth(t)
-	return Vector2(STAGE_CX + (u * 2.0 - 1.0) * half, y_at_depth(t))
+		var f := clampf((pos.y - BOARD_Y) / cell_h(rows), 0.0, float(rows))
+		var idx := mini(int(f), rows - 1)
+		var k := f - float(idx)
+		var y := lerpf(float(BANDS[idx]), float(BANDS[idx + 1]), k)
+		var band_half := HALVES.size() == rows + 1
+		var half := lerpf(float(HALVES[idx]) if band_half else half_width_at_depth((float(idx) + 0.5) / rows),
+			float(HALVES[idx + 1]) if band_half else half_width_at_depth((float(idx) + 1.5) / rows), k)
+		return Vector2(STAGE_CX + u * half, y)
+	var t := clampf((pos.y - BOARD_Y) / BOARD_H, 0.0, 1.0)
+	return Vector2(STAGE_CX + u * lerpf(STAGE_FAR_HALF_W, STAGE_NEAR_HALF_W, t),
+		lerpf(STAGE_FAR_Y, STAGE_NEAR_Y, t))
 
 
 ## 屏幕坐标 → 平面坐标（只用于把点击换算回格子）。
@@ -170,7 +170,7 @@ static func _to_flat_uniform(screen: Vector2) -> Vector2:
 
 static func scale_at_flat(pos: Vector2, _rows: int = 0) -> float:
 	# Band heights align hit regions to the shoreline. They do not scale units.
-	return depth_scale((pos.y - BOARD_Y) / BOARD_H)
+	return lerpf(STAGE_FAR_SCALE, STAGE_NEAR_SCALE, clampf((pos.y - BOARD_Y) / BOARD_H, 0.0, 1.0))
 
 
 static func screen_cell_center(col: int, row: int, rows: int) -> Vector2:

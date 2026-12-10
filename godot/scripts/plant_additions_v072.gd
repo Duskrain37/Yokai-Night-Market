@@ -45,6 +45,7 @@ func _layers(m: Dictionary) -> int:
 	return int(bool(mask&1))+int(bool(mask&2))+int(bool(mask&4))+int(bool(mask&8))+int(m.get("extra",0))
 
 func vulnerability(z, kind: int) -> float:
+	if brews.is_empty(): return 1.0
 	var mark: Dictionary=brews.get(_guest_key(z),{})
 	if not bool(mark.get("permanent",false)):return 1.0
 	return 1.0 + _layers(mark)*(.25 if int(mark.mask)&kind else .10)
@@ -70,7 +71,7 @@ func _live_mark(z) -> Dictionary:
 	return mark
 
 func observe(guest, kind: int) -> void:
-	if kind==0 or not guest.alive():return
+	if kind==0 or brews.is_empty() or not guest.alive():return
 	var mark := _live_mark(guest)
 	if mark.is_empty() or bool(mark.get("permanent",false)):return
 	if int(mark.mask)&kind:return
@@ -107,7 +108,7 @@ func _circle(center, cells: float) -> Array:
 	var s=owner.get_ref()
 	var result := [center]
 	for guest in s.zombies:
-		if guest!=center and guest.alive() and (s._guest_airborne(center)==s._guest_airborne(guest)) and guest.pos.distance_to(center.pos)<=cells*Geo.CELL_W:
+		if guest!=center and s.enemy_target(guest) and (s._guest_airborne(center)==s._guest_airborne(guest)) and guest.pos.distance_to(center.pos)<=cells*Geo.CELL_W:
 			result.append(guest)
 	return result
 

@@ -34,8 +34,10 @@ static func run_all(harness) -> void:
 
 
 static func _check_content(h) -> void:
-	h.check("内容", "37 种草木齐备", Content.PLANTS.size() == 37,
-		"实际 %d" % Content.PLANTS.size())
+	h.check("内容", "37 种可选草木齐备", Content.PLANT_ORDER.size() == 37,
+		"实际 %d" % Content.PLANT_ORDER.size())
+	h.check("内容", "万应司命仅由终极进化获得", Content.PLANTS.get("ultimate-shooter", {}).get("is_ultimate", false)
+		and not Content.PLANT_ORDER.has("ultimate-shooter"), "")
 	h.check("内容", "39 种恶客齐备", Content.ZOMBIES.size() == 39,
 		"实际 %d" % Content.ZOMBIES.size())
 	h.check("内容", "四十夜与特殊关齐备", Content.LEVELS.size() == 41 and Content.get_level(16).get("special",false),

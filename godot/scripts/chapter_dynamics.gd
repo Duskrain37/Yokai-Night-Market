@@ -90,7 +90,12 @@ func elevation(col: int, row: int) -> float:
 func present(plant) -> bool:
 	if deck_exposed(plant): return true
 	var s = owner_ref.get_ref()
-	return plant != null and not plant.dead and s != null and plant.def.get("role", "") == "产能" and s.factor("cloud_silence") == 0
+	if plant == null or plant.dead or s == null:
+		return false
+	var producer: bool = plant.def.get("role", "") in ["产能", "终极产能"]
+	if s.lantern_realm_tier >= 2 and plant.type == "vow-toad" and plant.toad_mode == "hoard":
+		producer = true
+	return producer and (s.factor("cloud_silence") == 0 or s.lantern_realm_tier >= 2)
 
 func deck_exposed(plant) -> bool:
 	var s = owner_ref.get_ref()
@@ -126,12 +131,16 @@ func tick(_dt: float) -> void:
 				s.sfx("guardian"); s._banyan_cache_at = -1.0; s._collector_cache_at = -1.0
 		"theatre":
 			var group := maxi(0, int(maxi(0, s.wave_index-1) / Content.WAVES_PER_GROUP))
-			if event_group != group and s.wave_index > 0:
+			var opens_group: bool = s.endless_next_batch == Content.WAVES_PER_GROUP if s.endless_active else s.wave_index > 0
+			if event_group != group and opens_group:
 				event_group = group
 				var encore: bool = s.factor("troupe_encore") > 0
 				_begin_theatre(theatre_sequence if encore else group)
 				theatre_encore_at = -1.0
 				if encore:
+					if s.endless_active:
+						theatre_encore_at = s.time + maxf(0.0, s.endless_batch_at - s.time) * 0.5
+						return
 					var waves: Array = s.level.get("waves", [])
 					var next := (group + 1) * Content.WAVES_PER_GROUP
 					var start := group * Content.WAVES_PER_GROUP
@@ -145,6 +154,8 @@ func tick(_dt: float) -> void:
 				_begin_theatre(theatre_sequence)
 		"ghostmarket":
 			var last_batch: bool = s.wave_index > 0 and Content.is_flag_batch(s.wave_index-1)
+			if s.endless_active:
+				last_batch = s.endless_next_batch == Content.WAVES_PER_GROUP
 			var group := maxi(0, int(maxi(0, s.wave_index-1) / Content.WAVES_PER_GROUP))
 			if (last_batch and event_group != group) or (s.boss != null and s.boss.alive() and s.time-market_last_at >= 45.0):
 				event_group = group; market_last_at = s.time
@@ -316,19 +327,23 @@ func market_ward_multiplier(z) -> float:
 	return .8 if market_all or int(z.row / 2) == market_pair else 1.0
 
 ## All five lamp clips share a fixed stone-foot anchor. One-shot clips clamp.
+static func lamp_transition_key(progress: float) -> float:
+	return clampf(progress * 4.0, 0.0, 3.875)
+
+
 func lamp_pose(pair: int) -> Dictionary:
 	var s = owner_ref.get_ref()
 	var elapsed: float = s.time-event_start
 	var fade: float=s.time-float(lamp_cutoffs[pair])
 	if fade>=0 and fade<.9:
 		var intensity:float=clampf(float(lamp_cutoff_strengths[pair]),0,1)
-		return {"clip":"extinguish","key":minf(3.875,(1-intensity+intensity*fade/.9)*3.875),"light":intensity*(1.0-smoothstep(0,.9,fade))}
+		return {"clip":"extinguish","key":lamp_transition_key(1-intensity+intensity*fade/.9),"light":intensity*(1.0-smoothstep(0,.9,fade))}
 	if (not market_all and pair != market_pair) or elapsed < 0:
 		return {"clip":"dark","key":fposmod(s.time*.8+pair,4),"light":0.0}
 	if elapsed < 7.2: return {"clip":"warning","key":fposmod(elapsed*2,4),"light":.13+.09*sin(elapsed*5)}
-	if elapsed < 8: return {"clip":"ignite","key":minf(3.875,(elapsed-7.2)/.8*3.875),"light":smoothstep(7.2,8,elapsed)}
+	if elapsed < 8: return {"clip":"ignite","key":lamp_transition_key((elapsed-7.2)/.8),"light":smoothstep(7.2,8,elapsed)}
 	if elapsed < 20: return {"clip":"lit","key":fposmod(elapsed*1.8,4),"light":.90+.1*sin(elapsed*4)}
-	if elapsed < 20.9: return {"clip":"extinguish","key":minf(3.875,(elapsed-20)/.9*3.875),"light":1.0-smoothstep(20,20.9,elapsed)}
+	if elapsed < 20.9: return {"clip":"extinguish","key":lamp_transition_key((elapsed-20)/.9),"light":1.0-smoothstep(20,20.9,elapsed)}
 	return {"clip":"dark","key":fposmod(s.time*.8+pair,4),"light":0.0}
 
 func serialize() -> Dictionary:

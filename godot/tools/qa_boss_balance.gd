@@ -109,14 +109,31 @@ static func defend_burst(sim: Sim) -> void:
 func _init() -> void:
 	var results: Array=[]
 	var failures=0
+	var args := OS.get_cmdline_user_args()
+	var selected_case := -1
+	var output := "res://qa/boss-v070-balance.json" if "--v070-only" in args else "res://qa/boss-balance.json"
+	for arg in args:
+		if arg.begins_with("--case-index="):
+			var index_text := arg.trim_prefix("--case-index=")
+			if not index_text.is_valid_int() or int(index_text) < 0:
+				printerr("Invalid boss balance case index: ", index_text)
+				quit(2)
+				return
+			selected_case = int(index_text)
+		elif arg.begins_with("--out="):
+			output = arg.trim_prefix("--out=")
 	var stages := [5, 10, 15, Content.level_id_for(4, 4), Content.level_id_for(5, 4)]
-	if "--new-only" in OS.get_cmdline_user_args():
+	if "--new-only" in args:
 		stages = stages.slice(3)
-	if "--v070-only" in OS.get_cmdline_user_args():
+	if "--v070-only" in args:
 		stages=[Content.level_id_for(6,4),Content.level_id_for(7,4),Content.level_id_for(8,4)]
+	var case_index := -1
 	for id in stages:
 		for profile in (["low", "reference", "high"] if id <= 15 else ["reference"]):
 			for seed_value in [7,19,41]:
+				case_index += 1
+				if selected_case >= 0 and selected_case != case_index:
+					continue
 				var s=army(id,seed_value,profile)
 				var rng=RandomNumberGenerator.new();rng.seed=seed_value
 				var won=[false];var lost=[false]
@@ -143,6 +160,14 @@ func _init() -> void:
 				# is gated on the formation with tools for the new dense reinforcement wave.
 				if profile == "reference" and not won[0]:
 					failures += 1
-	var f=FileAccess.open("res://qa/boss-v070-balance.json" if "--v070-only" in OS.get_cmdline_user_args() else "res://qa/boss-balance.json",FileAccess.WRITE)
+	if results.is_empty():
+		printerr("Boss balance case index is outside the selected fixture matrix: ", selected_case)
+		quit(2)
+		return
+	var f=FileAccess.open(output,FileAccess.WRITE)
+	if f == null:
+		printerr("Cannot write boss balance output: ", output, " error ", FileAccess.get_open_error())
+		quit(2)
+		return
 	f.store_string(JSON.stringify({"scope":"isolated normal difficulty; reference uses piercing, splash and paid reactive bombs; low/high are legacy control formations; not a full-route playtest","runs":results,"failures":failures},"  "))
 	quit(0 if failures==0 else 1)

@@ -1,4 +1,5 @@
 extends Control
+const EndlessUI = preload("res://ui/endless_ui.gd")
 var game
 var font: Font
 
@@ -33,7 +34,7 @@ func _draw() -> void:
 			trough.get_center().y), 3.5, color)
 	var status = " · 退散" if not boss.alive() else (" · 破绽 · 伤害提高25%" if boss.state == "recovery" else "")
 	draw_string(font,Vector2(left+28,top+26),String(boss.config.name) + status,HORIZONTAL_ALIGNMENT_LEFT,-1,Ui.font_size(17),Color("#f1d9ad"))
-	draw_string(font,Vector2(left+width-158,top+25),"%d / %d" % [ceili(boss.hp),ceili(boss.max_hp)],HORIZONTAL_ALIGNMENT_LEFT,-1,15,Color("#fae7c8"))
+	_draw_hp(boss, Vector2(left + width - 228, top + 25), 200, 15)
 
 func _draw_mobile(boss) -> void:
 	var rect:=Rect2(300,138,1116,84)
@@ -45,7 +46,7 @@ func _draw_mobile(boss) -> void:
 		draw_circle(Vector2(trough.position.x+trough.size.x*float(threshold),trough.get_center().y),4,Color("#806446") if boss.fired.has(threshold) else Color("#f3ce8b"))
 	var suffix:=" · 退散" if not boss.alive() else (" · 破绽" if boss.state=="recovery" else "")
 	draw_string(font,rect.position+Vector2(24,37),String(boss.config.name)+suffix,HORIZONTAL_ALIGNMENT_LEFT,750,Ui.font_size(28),Ui.GOLD_BRIGHT)
-	draw_string(font,rect.position+Vector2(820,36),"%d / %d" % [ceili(boss.hp),ceili(boss.max_hp)],HORIZONTAL_ALIGNMENT_LEFT,-1,Ui.font_size(23),Ui.TEXT)
+	_draw_hp(boss, rect.position + Vector2(800, 36), 292, Ui.font_size(23))
 
 func member_rect(index: int,count: int) -> Rect2:
 	var columns:=mini(2,count)
@@ -59,6 +60,12 @@ func _draw_member(boss,index: int,count: int) -> void:
 	Ui.draw_gauge(self,trough,clampf(boss.hp/maxf(1.0,boss.max_hp),0,1),Color("#ae493d") if index%2==0 else Color("#965b94"))
 	var status: String="退散" if not boss.alive() else ("蓄势" if boss.state in ["small_warning","major_warning","major_hits"] else "")
 	draw_string(font,rect.position+Vector2(18,25),"%s · %s %s" % [String(boss.config.name),str(index+1),status],HORIZONTAL_ALIGNMENT_LEFT,rect.size.x-170,Ui.font_size(16),Ui.GOLD_BRIGHT)
-	draw_string(font,rect.position+Vector2(rect.size.x-160,25),"%d / %d" % [ceili(boss.hp),ceili(boss.max_hp)],HORIZONTAL_ALIGNMENT_LEFT,150,14,Ui.TEXT)
+	_draw_hp(boss, rect.position + Vector2(rect.size.x - 170, 25), 150, 14)
 	for threshold in boss.config.major_thresholds:
 		draw_circle(Vector2(trough.position.x+trough.size.x*float(threshold),trough.get_center().y),3,Color("#806446") if boss.fired.has(threshold) else Ui.GOLD_BRIGHT)
+
+
+func _draw_hp(boss, at: Vector2, width: float, preferred: int) -> void:
+	var text := "%s / %s" % [EndlessUI.compact(boss.hp), EndlessUI.compact(boss.max_hp)]
+	draw_string(font, at, text, HORIZONTAL_ALIGNMENT_RIGHT, width,
+		Ui.fit_font(font, text, width, preferred), Ui.TEXT)

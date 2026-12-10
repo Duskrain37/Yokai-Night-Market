@@ -261,11 +261,11 @@ func run() -> void:
   counts[1 if row in [1, 3] else 0] += 1
  var ratio = float(counts[1]) / 12000.0
  check("暗河水路单行权重为陆路的三分之二", absf(ratio - 4.0 / 13.0) < 0.02)
- var only_land = true
  for type in ["mountain", "sedan", "artisan", "ironjudge"]:
-  for i in 300:
-   if sim.choose_spawn_row(type) in [1, 3]: only_land = false
- check("四种高阶恶客不走水路", only_land)
+  var in_water = 0
+  for i in 1800:
+   in_water += int(sim.choose_spawn_row(type) in [1, 3])
+  check("%s 高阶恶客的陆路权重为水路两倍" % type, absf(float(in_water) / 1800.0 - 0.25) < 0.04)
  Geo.set_stage("day1")
  var street_scale: Array = []
  for row in 5:
@@ -294,6 +294,7 @@ func run() -> void:
   base.setup(level, ["shooter"], "normal")
   var mass_kept := true
   var before_boss := {}
+  var planned_before_boss := {}
   for index in level.waves.size():
    var wave: Dictionary = level.waves[index]
    base.rng.seed = 102 + index
@@ -305,12 +306,15 @@ func run() -> void:
    base.spawn_queue.clear()
    base.queue_roster(wave, index)
    mass_kept = mass_kept and is_equal_approx(initial_mass, roster_mass(base, base.spawn_queue)) and initial_count == base.spawn_queue.size()
-   if index < level.waves.size() - 1:
+   if index < level.waves.size() - Content.WAVES_PER_GROUP:
+    for picks in wave.get("guest_slots", []):
+     for type in picks:
+      planned_before_boss[Content.wave_guest_type(String(type), index)] = true
     for entry in base.spawn_queue: before_boss[entry.type] = true
   check("第%d夜来客换班保留数量和耐久预算" % int(level.id), mass_kept)
   if String(level.boss_id) != "":
-   var eligible: Array = Content.ZOMBIE_ORDER.filter(func(type): return type not in ["bride", "wave-herald"] and (type != "incense-thief" or int(level.day) >= 2) and (type != "sky-ferry" or int(level.day) >= 4) and (not bool(Content.ZOMBIES[type].get("water_only",false)) or level.day == 3))
-   check("第%d夜恶首前各路合法恶客齐全" % int(level.id), eligible.all(func(type): return before_boss.has(type)))
+   check("第%d夜恶首前兑现本夜已排入波次的客种" % int(level.id),
+    not planned_before_boss.is_empty() and planned_before_boss.keys().all(func(type): return before_boss.has(type)))
  var loss = {"called": false}
  sim.on_lose = func(_z): loss.called = true
  var first = sim.spawn_zombie("ghost", 0, {"x": Geo.BREACH_X - 1.0})
@@ -376,21 +380,25 @@ func run() -> void:
  game.screen_node._producer_warning.confirmed.emit()
  await process_frame
  check("警告确认后可继续开战", game.screen == "battle")
- game.start_battle(0, ["shooter"], "tutorial")
- game.sim.tutorial["step"] = "almanac"
- game.hud.refresh()
- var book = button_named(game.hud, "打开图鉴")
- check("教程第六步呈现图鉴入口", book != null and book.visible)
- var help = button_named(game.hud, "试用救急菜单")
+ game.start_tutorial(3)
+ await process_frame
+ var book = button_named(game.hud, "翻开门道考")
+ check("第三课呈现门道考入口", book != null and book.visible)
+ var help = button_named(game.hud, "打开作弊菜单")
  if help != null: help.pressed.emit()
- check("新手课可安全试用救急菜单", game.hud.cheat_open and game.speed == 1.0)
+ check("新手课可安全打开作弊菜单", game.hud.cheat_open and game.speed == 1.0)
  game.hud._toggle_cheat()
  book.pressed.emit()
  await process_frame
- check("从教程进入签筒图鉴", game.screen == "almanac" and game.screen_node.index == 1)
+ check("从教程直达图鉴的门道考", game.screen == "almanac" and game.screen_node.tab == "guide")
  game.close_overlay()
  await process_frame
- check("关闭图鉴后显示教程通关", game.screen == "result" and game.result.won)
+ check("关闭图鉴后记下图鉴任务", bool(game.sim.tutorial["tasks"]["almanac"]))
+ game.sim.tutorial_task("cheat")
+ game.sim.tutorial_task("speed")
+ for i in 90:
+  game._tick_battle(1.0 / 60.0)
+ check("三项做完且不改难度也能通关教程", game.screen == "result" and bool(game.result.get("won", false)))
  var image = "res://assets/bg/map-day1.png"
  var loading_assets: Array[String] = [image]
  await game._load_transition(loading_assets, "守夜将启", "res://assets/bg/loading-menu.png", true)

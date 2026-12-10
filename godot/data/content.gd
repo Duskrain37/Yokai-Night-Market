@@ -35,11 +35,42 @@ const TIERS = {
 # ── 草木 ────────────────────────────────────────────────────────────────────
 # cost 香火 / cooldown 冷却秒 / hp 耐久 / sprite_h 立绘高度基准（像素，1600×900 画布）
 const PLANTS = {
+	"ultimate-cat": {
+		"name": "焚夜九尾",
+		"role": "终极追魂",
+		"cost": 2000,
+		"cooldown": 0,
+		"hp": 1600,
+		"sprite_h": 128,
+		"no_upgrade": true,
+		"is_ultimate": true,
+		"ultimate_origin": "cat",
+		"tint": "#ff733d",
+	},
 	"five-brew":{"name":"五味酿","role":"特殊","cost":175,"cooldown":15,"hp":300,"sprite_h":93,"tint":"#bd854e","five_brew":true},
 	"blank-orchid":{"name":"留白兰","role":"射弹","cost":200,"cooldown":16,"hp":300,"sprite_h":93,"tint":"#9ab7a0","blank_orchid":true},
 	"root-palanquin": {"name":"迁根轿","role":"灰烬","cost":75,"cooldown":35,"hp":1,"sprite_h":92,"ash":true,"no_upgrade":true,"transplant":true,"tint":"#8b9d68"},
 	"watch-bloom": {"name":"更筹花","role":"辅助","cost":175,"cooldown":20,"hp":300,"sprite_h":96,"watch_bloom":true,"tint":"#c0a56e"},
-	"vow-toad": {"name":"愿契金蟾","role":"射弹","cost":200,"cooldown":12,"hp":300,"sprite_h":92,"vow_toad":true,"tint":"#b19b59"},
+	"vow-toad": {"name":"金契金蟾","role":"射弹","cost":200,"cooldown":12,"hp":300,"sprite_h":92,"vow_toad":true,"tint":"#b19b59"},
+	"ultimate-shooter": {
+		"name": "万应司命",
+		"role": "终极射弹",
+		"cost": 2000,
+		"cooldown": 0,
+		"hp": 1500,
+		"sprite_h": 128,
+		"no_upgrade": true,
+		"is_ultimate": true,
+		"ultimate_origin": "shooter",
+		"shot": {"interval": 0.7, "damage": 25.0, "speed": 1040.0},
+		"tint": "#d95b38",
+	},
+	"ultimate-lantern": {
+		"name": "不夜灯尊", "role": "终极产能", "cost": 2000, "cooldown": 0,
+		"hp": 2200, "sprite_h": 132, "no_upgrade": true, "is_ultimate": true,
+		"ultimate_origin": "lantern", "produce": {"interval": 5.0, "first": 5.0, "value": 400},
+		"tint": "#ffae42",
+	},
 	"year-banyan": {
 		"name": "岁灯榕",
 		"role": "产能",
@@ -449,7 +480,7 @@ const PLANTS = {
 const ZOMBIES = {
 	"freight-yokel":{"name":"挑担客","kind":"低阶 · 抄货垛","tier":"l","min_week":2,"hp":215,"speed":22,"dps":48,"sprite_h":102,"death":"ghost"},
 	"river-fisher":{"name":"牵葫客","kind":"中阶 · 水路","tier":"m","min_week":3,"hp":510,"speed":24,"dps":55,"sprite_h":106,"water_only":true,"death":"ghost"},
-	"reef-haunter":{"name":"背罟鬼","kind":"高阶 · 借雾","tier":"h","min_week":4,"hp":1210,"speed":19,"dps":86,"sprite_h":124,"land_only":true,"death":"ghost"},
+	"reef-haunter":{"name":"背罟鬼","kind":"高阶 · 水陆","tier":"h","min_week":4,"hp":1210,"speed":19,"dps":86,"sprite_h":124,"death":"ghost"},
 	"timber-bearer":{"name":"衔木客","kind":"低阶 · 携木","tier":"l","min_week":5,"hp":265,"speed":18,"dps":42,"sprite_h":112,"death":"ghost"},
 	"mist-hat":{"name":"蓑雾客","kind":"初阶 · 防灼","tier":"l","home_week":6,"hp":230,"speed":21,"dps":45,"sprite_h":93,"death":"ghost"},
 	"cloud-porter":{"name":"踏云役","kind":"中阶 · 借升台","tier":"m","home_week":6,"hp":525,"speed":20,"dps":60,"sprite_h":108,"death":"ghost"},
@@ -800,6 +831,144 @@ static func wave_sub(wave_index: int) -> int:
 	return int(wave_index % WAVES_PER_GROUP) + 1
 
 
+static func endless_terrain_factor(level: Dictionary) -> float:
+	if String(level.get("map", "")) == "sky":
+		return 54.0 / (18.0 + 12.0 * (1.0 - 2.4 / 40.0))
+	return terrain_factor(level)
+
+
+static func endless_threat(level: Dictionary) -> float:
+	return 5.0 if bool(level.get("special", false)) else float(level.get("threat", 1.0))
+
+
+static func endless_pressure(wave: int) -> float:
+	wave = maxi(1, wave)
+	if wave <= 4:
+		return 0.95 + 0.10 * wave
+	if wave <= 8:
+		return 1.35 + 0.18 * (wave - 4)
+	if wave <= 16:
+		return 2.07 * pow(1.13, wave - 8)
+	return 5.50 * pow(1.18, wave - 16)
+
+
+static func endless_scaling(level: Dictionary, wave: int) -> Dictionary:
+	var threat := endless_threat(level)
+	var base := sqrt(maxf(0.1, threat / endless_terrain_factor(level)))
+	var catchup := lerpf(1.0, 1.8 / maxf(0.4, threat), minf(1.0, wave / 8.0)) if threat < 1.8 else 1.0
+	var crowd := 1.0 + 1.4 * (1.0 - exp(-0.12 * wave))
+	return {
+		"count": base * crowd,
+		"hp": base * endless_pressure(wave) * catchup / crowd,
+		"speed": minf(1.35, 1.0 + 0.05 * floorf((wave - 9) / 4.0)) if wave >= 13 else 1.0,
+		"dps": 1.0 + 0.15 * floorf((wave - 13) / 4.0) if wave >= 17 else 1.0,
+	}
+
+
+static func endless_boss(level: Dictionary, round_no: int) -> String:
+	if bool(level.get("special", false)):
+		return SPECIAL_BOSSES[posmod(round_no - 1, SPECIAL_BOSSES.size())]
+	var map := String(level.get("map", "street"))
+	for i in DAYS.size():
+		if String(DAYS[i].map) == map:
+			return SPECIAL_BOSSES[i]
+	return SPECIAL_BOSSES[0]
+
+
+static func _endless_tier_ratios(level: Dictionary, wave: int) -> Array[int]:
+	if endless_threat(level) < 1.0 and wave <= 2:
+		return [45, 45, 10]
+	if wave <= 4:
+		return [30, 45, 25]
+	if wave <= 8:
+		return [22, 43, 35]
+	if wave <= 12:
+		return [15, 40, 45]
+	if wave <= 16:
+		return [10, 35, 55]
+	return [5, 30, 65]
+
+
+## One group at a time. Use the completed night's last three batch sizes as the fixed headcount budget.
+static func build_endless_wave_group(level: Dictionary, wave: int, rng: RandomNumberGenerator, advance := 0) -> Array:
+	var story_waves: Array = level.get("waves", [])
+	var sizes: Array[int] = [8, 10, 12]
+	var final_batches := story_waves.slice(maxi(0, story_waves.size() - WAVES_PER_GROUP))
+	for i in final_batches.size():
+		var batch: Dictionary = final_batches[i]
+		var count := 0
+		for group in batch.get("budget_groups", batch.get("groups", [])):
+			count += int(group[1])
+		sizes[i] = maxi(1, count)
+	var special := bool(level.get("special", false))
+	var week := int(level.get("day", 1))
+	var map := String(level.get("map", "street"))
+	var reference := level if special else get_level(level_id_for(week, 4))
+	var pools := {"l": ["ghost"], "m": ["paper"], "h": ["mountain"]}
+	for kind in plants_in_level(reference):
+		var def: Dictionary = ZOMBIES[kind]
+		if bool(def.get("flag_only", false)) or bool(def.get("sedan_only", false)):
+			continue
+		if kind == "timber-bearer" or (bool(def.get("water_only", false)) and map not in ["water", "island", "cavern"]):
+			continue
+		var pool: Array = pools[def.tier]
+		if not pool.has(kind):
+			pool.append(kind)
+	if map == "island" and not pools.m.has("reedboat"):
+		pools.m.append("reedboat")
+	var ordinary_ratios := _endless_tier_ratios(level, wave)
+	var ratios := _endless_tier_ratios(level, wave + advance)
+	var composition_scale := 1.0
+	if ratios != ordinary_ratios:
+		var ordinary_mass := 0.0
+		var advanced_mass := 0.0
+		for i in ratios.size():
+			var pool: Array = pools[["l", "m", "h"][i]]
+			var mass := 0.0
+			for kind in pool:
+				mass += float(ZOMBIES[kind].hp) + float(ZOMBIES[kind].get("armor", 0.0))
+			mass /= pool.size()
+			ordinary_mass += mass * ordinary_ratios[i]
+			advanced_mass += mass * ratios[i]
+		composition_scale = ordinary_mass / advanced_mass
+	var total := sizes[0] + sizes[1] + sizes[2]
+	var tier_counts: Array[int] = []
+	var remainders: Array[float] = []
+	var reserved := 0
+	for ratio in ratios:
+		var share := float(total * ratio) / 100.0
+		tier_counts.append(floori(share))
+		remainders.append(fposmod(share, 1.0))
+		reserved += floori(share)
+	for i in total - reserved:
+		var pick := remainders.find(remainders.max())
+		tier_counts[pick] += 1
+		remainders[pick] = -1.0
+	var roster: Array[String] = []
+	for i in tier_counts.size():
+		var pool: Array = pools[["l", "m", "h"][i]]
+		for j in tier_counts[i]:
+			roster.append(String(pool[rng.randi_range(0, pool.size() - 1)]))
+	for i in range(roster.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var kind := roster[i]
+		roster[i] = roster[j]
+		roster[j] = kind
+	var waves: Array = []
+	var used := 0
+	for i in WAVES_PER_GROUP:
+		var counts := {}
+		for kind in roster.slice(used, used + sizes[i]):
+			counts[kind] = int(counts.get(kind, 0)) + 1
+		var groups: Array = []
+		for kind in counts:
+			groups.append([kind, counts[kind]])
+		waves.append({"t": i * 18.0, "flag": i == WAVES_PER_GROUP - 1, "groups": groups,
+			"early_mass_scale": composition_scale})
+		used += sizes[i]
+	return waves
+
+
 static func is_flag_batch(wave_index: int) -> bool:
 	return wave_index >= 0 and wave_sub(wave_index) == WAVES_PER_GROUP
 
@@ -851,7 +1020,7 @@ const DAY_LEVELS = [
 	],
 	[
 		{"name": "第一夜", "tag": "靠岸", "band": "mid_soft"},
-		{"name": "第二夜", "tag": "盐雾", "band": "mid"},
+		{"name": "第二夜", "tag": "潮痕", "band": "mid"},
 		{"name": "第三夜", "tag": "碎石", "band": "mid"},
 		{"name": "第四夜", "tag": "潮祠", "band": "mid_late"},
 		{"name": "第五夜", "tag": "潮灯", "band": "late"},
@@ -1097,8 +1266,6 @@ static func _night_roster(waves: Array, week: int, night: int) -> Array:
 				var slot: Dictionary = slots[i]
 				if tier == "h" and not allows_high_tier(slot.wave_index):
 					continue
-				if wanted == "reedboat" and week == 3:
-					continue # tide selects its wet-lane arrivals at release
 				var incumbent := wave_guest_type(slot.picks[slot.slot], slot.wave_index)
 				if ZOMBIES[incumbent]["tier"] != donor or int(previous[incumbent]) < 2:
 					continue
@@ -1342,3 +1509,37 @@ static func next_story_level(id: int) -> int:
 		for night in 5:ids.append(level_id_for(week,night))
 	var at:=ids.find(id)
 	return ids[at+1] if at>=0 and at+1<ids.size() else 0
+
+
+## 八周各自的特色，选关页和备战页都用这三句：
+## 先看见什么、该怎么应对、最容易忘的一点。写给第一次进这张图的玩家看。
+const WEEK_TIPS = [
+	["恶客全从右边过来，五条街各走各的。",
+		"先请红灯笼攒香火，前排交给石磨挡着，能出手的草木放在它后面。",
+		"每条街尽头的门神只会替你挡一次，用掉就没了。"],
+	["靠右的货垛不能种，香船和货船会轮流挑一个泊位靠岸。",
+		"提前把泊位清出来：香船卸下三百香火，货船会拖走一个货垛。",
+		"船靠岸前会在河上等八秒，这时候再清位置也来得及。"],
+	["第二行和第四行是水路，草木不能直接种在水面上。",
+		"先铺夜莲当底座，再把草木种上去；每条渠还有一张浮席，能载着草木换到别的泊位。",
+		"顺流来的恶客走得快，逆流的慢，出手时机要跟着水势调。"],
+	["涨潮会淹没最右两列，退潮后岸边仍有部分水格。",
+		"没垫夜莲的草木在水中每秒失去100点气血，可以趁涨潮给它补一片夜莲。",
+		"涨潮和退潮前都有文字提醒，留意水线再落子。"],
+	["右侧石闸能落下，把还没过闸的客人拦在闸前五秒。",
+		"石闸每三十秒能用一次，留给最挤的那一波。",
+		"旧木桥会在后半夜塌；打退旗帜波里的衔木客，就能拾木补桥。"],
+	["两座云台会轮番升降，每三十秒还会前后错开两格。",
+		"右侧三列石台始终稳，先把关键火力放那儿；云里的草木要等台升起来才出手。",
+		"铜铃会提前八秒报升降，产能草木在云里照常干活。"],
+	["第七列和第八列是戏班通道，不能种草木。",
+		"挥袖引路时，三组斜巷会同时把恶客换到相邻的行；途中仍能打中，但只吃一半伤害。",
+		"催场锣一响，通道里的脚步快五成，用石磨接住，或者用铜铃缓一缓。"],
+	["开市前三盏市灯里会先亮一盏，随后一半客人涌向它照着的两条街。",
+		"灯只报信，不帮着打；六行都得留底子，再用余下的香火支援亮灯那两路。",
+		"客潮散了就准备下一次转灯，别把香火全压在一条街上。"],
+]
+
+
+static func week_tips(day: int) -> Array:
+	return WEEK_TIPS[clampi(day - 1, 0, WEEK_TIPS.size() - 1)]

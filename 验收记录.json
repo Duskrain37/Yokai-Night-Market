@@ -1,151 +1,47 @@
 {
-  "enemy_update_benchmark": {
-    "prev": {
-      "median_us": 4727,
-      "p95_us": 6499,
-      "p99_us": 6588
+  "version": "0.8.0",
+  "build": "318b875",
+  "platform": "Windows x64",
+  "exe": "YokaiNightMarket-win64.exe",
+  "bytes": 735746972,
+  "sha256": "ff5480a09f21ba4ec41d4c025973fc259a388cf550d85c556f799223f2055069",
+  "update_map": "YokaiNightMarket-update-map.json",
+  "tested": {
+    "alive_guests": 90,
+    "speed": 1,
+    "sound": true,
+    "resolution": "2560x1600",
+    "uncapped_fps": 126.44,
+    "uncapped_frame_ms_p95": 12.35,
+    "capped_fps": 59.83,
+    "checks": {
+      "animation": "ANIMATION 1470 FAILURES 0",
+      "logic": "TOTAL 387  FAILURES 0",
+      "mechanics_book": "MECHANICS BOOK 324 CHECKS, 0 CAPTURES, 96 ENTRIES, FAILURES 0",
+      "player_ui": "PLAYER UI 369 FAILURES 0",
+      "scenery_hotfix": "SCENERY TOTAL 141 FAILURES 0",
+      "tide_routes": "TIDE ROUTES 54 FAILURES 0",
+      "tutorial": "TUTORIAL TOTAL 57  FAILURES 0",
+      "ultimate_duo": "ULTIMATE DUO TOTAL 94 FAILURES 0",
+      "ultimate_endless": "TOTAL 261 FAILURES 0",
+      "v051_refresh": "TOTAL 24 FAILURES 0",
+      "v070_plants": "V070 PLANTS TOTAL 50 FAILURES 0",
+      "v072": "V072 TOTAL 347 FAILURES 0",
+      "v073": "TOTAL 77 FAILURES 0",
+      "autosave": "17 项通过",
+      "projectile_edge_cases": "5 项通过"
     },
-    "new": {
-      "median_us": 4733,
-      "p95_us": 4882,
-      "p99_us": 5007
+    "pack": {
+      "runtime_assertions": 93,
+      "motion_sheets_pixel_verified": 214,
+      "native_screens": [
+        "menu",
+        "almanac",
+        "tutorial",
+        "island",
+        "battle",
+        "armor-break"
+      ]
     }
-  },
-  "version": "0.7.4",
-  "build": "a0db6d5",
-  "source_files": 954,
-  "sha256": "db65bf40fc4bb561a812f52967f3b1cb841dcb72bbedcf448fd1dd12b20fbe60",
-  "bytes": 692082436,
-  "source_checks": {
-    "qa_logic": 386,
-    "qa_v074": 24,
-    "qa_v073": 78,
-    "qa_animation": 1422,
-    "qa_v050": 493,
-    "qa_v072": 347,
-    "qa_special": 190,
-    "qa_click": 84,
-    "qa_player_ui": 369,
-    "qa_boss": 143
-  },
-  "source_visual_checks": {
-    "1280": 13,
-    "1600": 13,
-    "1920": 13
-  },
-  "package": {
-    "music_members": 50,
-    "shore_textures": 15,
-    "motion_sheets": 199,
-    "unchanged_assets": 395,
-    "members": 1164,
-    "previous_bytes": 668321108,
-    "candidate_bytes": 692082436,
-    "failures": 0,
-    "stage_select_and_loading_restored": 7,
-    "original_export_bytes": 1314394488,
-    "motions_decoded_equal": 199
-  },
-  "delivery_startup": {
-    "screens": [
-      "menu",
-      "battle2",
-      "battle3",
-      "island",
-      "cavern",
-      "levels1",
-      "levels2",
-      "levels3",
-      "levels4",
-      "levels5"
-    ],
-    "failures": 0
-  },
-  "incremental": {
-    "target_sha256": "db65bf40fc4bb561a812f52967f3b1cb841dcb72bbedcf448fd1dd12b20fbe60",
-    "target_size": 692082436,
-    "old_sha256": "db65bf40fc4bb561a812f52967f3b1cb841dcb72bbedcf448fd1dd12b20fbe60",
-    "runs": [
-      {
-        "checks": [
-          {
-            "name": "updater loaded from actual packaged build",
-            "ok": true
-          },
-          {
-            "name": "project version from mounted pack",
-            "ok": true
-          },
-          {
-            "name": "packaged updater to v074 is ready",
-            "ok": true
-          },
-          {
-            "name": "only differences downloaded",
-            "ok": true
-          },
-          {
-            "name": "reused verified old resources",
-            "ok": true
-          },
-          {
-            "name": "candidate exact final EXE hash",
-            "ok": true
-          },
-          {
-            "name": "original game unchanged",
-            "ok": true
-          },
-          {
-            "name": "fixture does not install or exit",
-            "ok": true
-          }
-        ],
-        "failures": 0,
-        "message": "更新已下载并校验完成。请选择如何完成更新。",
-        "phase": "ready",
-        "received": 32702186,
-        "required": 32702186,
-        "reused": 659382975,
-        "target_sha256": "db65bf40fc4bb561a812f52967f3b1cb841dcb72bbedcf448fd1dd12b20fbe60",
-        "updater_build": "4904786",
-        "updater_version": "0.7.3",
-        "wire_exe_bytes": 32702186,
-        "range_requests": 29,
-        "duration_seconds": 14.92
-      },
-      {
-        "checks": [
-          {
-            "name": "updater loaded from actual packaged build",
-            "ok": true
-          },
-          {
-            "name": "project version from mounted pack",
-            "ok": true
-          },
-          {
-            "name": "newest same-version build is current",
-            "ok": true
-          },
-          {
-            "name": "current EXE remains untouched",
-            "ok": true
-          }
-        ],
-        "failures": 0,
-        "phase": "current",
-        "received": 0,
-        "required": 0,
-        "updater_build": "a0db6d5",
-        "updater_version": "0.7.4",
-        "wire_exe_bytes": 0,
-        "range_requests": 0,
-        "duration_seconds": 1.67
-      }
-    ],
-    "failures": 0
-  },
-  "final_export_count": 1,
-  "release_notes": "更新说明.md"
+  }
 }

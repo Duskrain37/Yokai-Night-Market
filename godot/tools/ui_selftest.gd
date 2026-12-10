@@ -94,6 +94,9 @@ func _stage_prep() -> void:
 	check("备战","水路备战开战按钮完整处于画面内",launch.size()==1 and launch[0].get_global_rect().end.y<=Geo.VIEW.y)
 	check("备战", "暗河第一夜提示水路布阵",
 		_has_text(_label_texts(screen), "先铺夜莲"))
+	check("备战", "开战前能看到本周特色",
+		_has_text(_label_texts(screen), "本周特色")
+		and _has_text(_label_texts(screen), "第二行和第四行是水路"))
 	check("备战", "备战默认带上十张卡", Array(game.prep["selected"]).size() == 10,
 		"cards=%d" % Array(game.prep["selected"]).size())
 	screen.toggle_plant("cat")
@@ -295,8 +298,9 @@ func _stage_music() -> void:
 	game.screen_node.page = 2
 	game.screen_node._build()
 	await game.get_tree().process_frame
+	# 音乐已统一为完整风格，设置里不再有曲目风格选项；这里只确认旧选项没有回来。
 	check("音乐", "声音设置移除白热化曲目选项",
-		not _has_setting_row("白热化音乐") and _has_setting_row("音乐风格"))
+		not _has_setting_row("白热化音乐"))
 	game.close_overlay()
 	await game.get_tree().process_frame
 

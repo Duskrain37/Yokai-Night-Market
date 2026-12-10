@@ -3,6 +3,7 @@ extends RefCounted
 var mode := "medium"
 var clock := 0.0
 var entries: Array = []
+var newest: Dictionary = {}
 var pending: Dictionary = {}
 var finishes: Array = []
 var recent_defeats: Array = []
@@ -10,7 +11,7 @@ var last_finish := -10.0
 var last_punch := -10.0
 var punch_requested := false
 func clear() -> void:
-	entries.clear();pending.clear();finishes.clear();recent_defeats.clear();clock=0
+	entries.clear();newest.clear();pending.clear();finishes.clear();recent_defeats.clear();clock=0
 	last_finish=-10;last_punch=-10;punch_requested=false
 func record(uid: String, at: Vector2, amount: float, healing: bool = false, continuous: bool = false, height: float = 100) -> void:
 	if mode=="off" or amount<=.00001:return
@@ -20,19 +21,32 @@ func record(uid: String, at: Vector2, amount: float, healing: bool = false, cont
 		pending[key].amount+=amount;pending[key].at=at;return
 	_push(key,uid,at,amount,healing,height)
 func _push(key: String,uid: String,at: Vector2,amount: float,healing: bool,height: float,continuous: bool = false) -> void:
-	for entry in entries:
-		if entry.key==key and clock-float(entry.last)<=(.3 if continuous else .055):
-			entry.amount+=amount;entry.last=clock;entry.at=at;entry.age=minf(float(entry.age),.15);entry.pop=0.0;return
-	entries.append({"key":key,"uid":uid,"at":at,"amount":amount,"healing":healing,"age":0.0,"pop":0.0,"last":clock,"life":1.1 if amount>=500 else .95,"height":height})
+	var latest: Dictionary = newest.get(key, {})
+	if not latest.is_empty() and clock - float(latest.started) <= (.27 if continuous else .16):
+		latest.amount += amount
+		latest.at = at
+		latest.age = minf(float(latest.age), .12)
+		return
+	var entry := {"key":key,"uid":uid,"at":at,"amount":amount,"healing":healing,"age":0.0,"pop":0.0,
+		"started":clock,"life":1.02 if amount>=500 else .80,"height":height}
+	entries.append(entry)
+	newest[key] = entry
 	if not healing and not continuous and amount>=500 and clock-last_punch>.25:
 		punch_requested=true;last_punch=clock
-	if entries.size()>180:entries.pop_front()
+	if entries.size() > 180:
+		_forget(entries.pop_front())
+
+
+func _forget(entry: Dictionary) -> void:
+	if is_same(newest.get(entry.key), entry):
+		newest.erase(entry.key)
 func defeated(at: Vector2) -> void:
 	if mode=="off":return
 	recent_defeats.append({"at":at,"time":clock})
 	if recent_defeats.size()>128:recent_defeats.pop_front()
 func _finish() -> void:
-	recent_defeats=recent_defeats.filter(func(e):return clock-float(e.time)<=.75)
+	while not recent_defeats.is_empty() and clock - float(recent_defeats.front().time) > .75:
+		recent_defeats.pop_front()
 	var count:=recent_defeats.size()
 	if count<3:return
 	var tier:=1 if count<6 else 2 if count<10 else 3 if count<16 else 4
@@ -44,15 +58,27 @@ func _finish() -> void:
 	var center:=Vector2.ZERO
 	for e in recent_defeats:center+=e.at
 	center/=count
-	finishes.append({"at":center,"count":count,"tier":tier,"age":0.0,"life":1.15})
+	var anchor: Vector2 = recent_defeats.back().at
+	for event in recent_defeats:
+		if center.distance_squared_to(event.at) < center.distance_squared_to(anchor):
+			anchor = event.at
+	finishes.append({"at":anchor,"count":count,"tier":tier,"age":0.0,"life":1.15})
 	last_finish=clock
 	if clock-last_punch>.25:punch_requested=true;last_punch=clock
 	if finishes.size()>2:finishes.pop_front()
 func update(dt: float) -> void:
 	clock+=dt
-	if mode=="off":entries.clear();pending.clear();finishes.clear();recent_defeats.clear();punch_requested=false;return
-	for entry in entries:entry.age+=dt;entry.pop+=dt
-	entries=entries.filter(func(e):return e.age<e.life)
+	if mode=="off":entries.clear();newest.clear();pending.clear();finishes.clear();recent_defeats.clear();punch_requested=false;return
+	var active := 0
+	for entry in entries:
+		entry.age += dt
+		entry.pop += dt
+		if entry.age < entry.life:
+			entries[active] = entry
+			active += 1
+		else:
+			_forget(entry)
+	entries.resize(active)
 	for key in pending.keys():
 		var e:Dictionary=pending[key]
 		if clock-float(e.started)>=.2:
@@ -62,7 +88,9 @@ func update(dt: float) -> void:
 	_finish()
 static func strength(amount: float) -> float:
 	return clampf(log(1.0+maxf(0,amount)/35.0)/log(60.0),0.0,1.0)
-static func point_size(amount: float, base: int, healing: bool) -> int:
-	return roundi(base*(1.0+strength(amount)*(0.48 if healing else 1.05)))
+static func point_size(amount: float, base: int, healing: bool, power := -1.0) -> int:
+	if power < 0.0:
+		power = strength(amount)
+	return roundi(base * (1.0 + power * (0.48 if healing else 1.05)))
 static func text(amount: float, _healing: bool) -> String:
 	return str(roundi(amount)) if amount>=1 else String.num(amount,1)

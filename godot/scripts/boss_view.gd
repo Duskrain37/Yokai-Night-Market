@@ -59,8 +59,6 @@ func _process(_delta: float) -> void:
 		_last_boss = _current_encounter()
 		if _defeated_boss != null and sim.time - float(_defeated_boss.died_at) >= 1.8:
 			_defeated_boss = null
-	if sim != null and sim.visual_hold:
-		return
 	queue_redraw()
 
 func _point(flat: Vector2) -> Vector2:

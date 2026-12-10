@@ -68,12 +68,12 @@ func run() -> void:
 			4:
 				s.shore.on_batch(1);s.shore.on_batch(4)
 				s.time=6;s.shore.tick()
-				s.time=7.9
+				s.time=7.0
 				s.place_free("wall",6,3)
 				var z:=s.spawn_zombie("reedboat",0,{"x":1220.0});z.water_entered=true
-				await capture("island-high")
-				s.time=8.1;s.shore.tick();s.time=9.1
 				await capture("island-tide-midframe")
+				s.time=8.1;s.shore.tick();s.time=9.1
+				await capture("island-high")
 				s.time=12.2
 			5:
 				s.shore.click(Vector2i(8,2));s.time=2.0

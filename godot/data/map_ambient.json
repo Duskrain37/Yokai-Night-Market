@@ -1,0 +1,291 @@
+{
+  "day1": [
+    {
+      "name": "stall-firelight",
+      "file": "assets/scenery/ambient/day1-stall-firelight.webp",
+      "rect": [
+        115,
+        0,
+        470,
+        123
+      ],
+      "frames": 32,
+      "columns": 4,
+      "seconds": 6.7
+    },
+    {
+      "name": "foreground-firelight",
+      "file": "assets/scenery/ambient/day1-foreground-firelight.webp",
+      "rect": [
+        5,
+        69,
+        598,
+        291
+      ],
+      "frames": 32,
+      "columns": 4,
+      "seconds": 8.6
+    }
+  ],
+  "day2": [
+    {
+      "name": "harbor-currents",
+      "file": "assets/scenery/ambient/day2-harbor-currents.webp",
+      "rect": [
+        393,
+        23,
+        247,
+        302
+      ],
+      "frames": 32,
+      "columns": 4,
+      "seconds": 6.6
+    },
+    {
+      "name": "dock-firelight",
+      "file": "assets/scenery/ambient/day2-dock-firelight.webp",
+      "rect": [
+        56,
+        10,
+        550,
+        126
+      ],
+      "frames": 32,
+      "columns": 4,
+      "seconds": 6.2
+    }
+  ],
+  "day3": [
+    {
+      "name": "canals-calm",
+      "file": "assets/scenery/ambient/day3-canals-calm.webp",
+      "rect": [
+        49,
+        115,
+        586,
+        150
+      ],
+      "frames": 32,
+      "columns": 4,
+      "seconds": 5.8
+    },
+    {
+      "name": "canals-forward",
+      "file": "assets/scenery/ambient/day3-canals-forward.webp",
+      "rect": [
+        49,
+        115,
+        586,
+        150
+      ],
+      "frames": 32,
+      "columns": 4,
+      "seconds": 6.4
+    },
+    {
+      "name": "canals-reverse",
+      "file": "assets/scenery/ambient/day3-canals-reverse.webp",
+      "rect": [
+        49,
+        115,
+        586,
+        150
+      ],
+      "frames": 32,
+      "columns": 4,
+      "seconds": 6.4
+    },
+    {
+      "name": "cave-waterfall",
+      "file": "assets/scenery/ambient/day3-cave-waterfall.webp",
+      "rect": [
+        97,
+        0,
+        424,
+        87
+      ],
+      "frames": 32,
+      "columns": 4,
+      "seconds": 5.4
+    }
+  ],
+  "day4": [
+    {
+      "name": "headland-lamps",
+      "file": "assets/scenery/ambient/day4-headland-lamps.webp",
+      "rect": [
+        89,
+        0,
+        551,
+        95
+      ],
+      "frames": 32,
+      "columns": 4,
+      "seconds": 6.9
+    },
+    {
+      "name": "seaward-breakers",
+      "file": "assets/scenery/ambient/day4-seaward-breakers.webp",
+      "rect": [
+        111,
+        298,
+        464,
+        62
+      ],
+      "frames": 32,
+      "columns": 4,
+      "seconds": 8.8
+    }
+  ],
+  "day5": [
+    {
+      "name": "cavern-canals",
+      "file": "assets/scenery/ambient/day5-cavern-canals.webp",
+      "rect": [
+        76,
+        69,
+        521,
+        291
+      ],
+      "frames": 32,
+      "columns": 4,
+      "seconds": 6.8
+    },
+    {
+      "name": "cavern-candles",
+      "file": "assets/scenery/ambient/day5-cavern-candles.webp",
+      "rect": [
+        4,
+        17,
+        632,
+        343
+      ],
+      "frames": 32,
+      "columns": 4,
+      "seconds": 6.1
+    }
+  ],
+  "day6": [
+    {
+      "name": "cloud-far-raised",
+      "file": "assets/scenery/ambient/day6-cloud-far-raised.webp",
+      "rect": [
+        24,
+        44,
+        332,
+        180
+      ],
+      "frames": 32,
+      "columns": 4,
+      "seconds": 14.2
+    },
+    {
+      "name": "cloud-far-low",
+      "file": "assets/scenery/ambient/day6-cloud-far-low.webp",
+      "rect": [
+        24,
+        44,
+        332,
+        180
+      ],
+      "frames": 32,
+      "columns": 4,
+      "seconds": 13.5
+    },
+    {
+      "name": "cloud-near-raised",
+      "file": "assets/scenery/ambient/day6-cloud-near-raised.webp",
+      "rect": [
+        22,
+        147,
+        334,
+        213
+      ],
+      "frames": 32,
+      "columns": 4,
+      "seconds": 14.9
+    },
+    {
+      "name": "cloud-near-low",
+      "file": "assets/scenery/ambient/day6-cloud-near-low.webp",
+      "rect": [
+        22,
+        147,
+        334,
+        213
+      ],
+      "frames": 32,
+      "columns": 4,
+      "seconds": 14.0
+    },
+    {
+      "name": "cliff-lanterns",
+      "file": "assets/scenery/ambient/day6-cliff-lanterns.webp",
+      "rect": [
+        0,
+        15,
+        630,
+        97
+      ],
+      "frames": 32,
+      "columns": 4,
+      "seconds": 7.6
+    }
+  ],
+  "day7": [
+    {
+      "name": "stage-curtains",
+      "file": "assets/scenery/ambient/day7-stage-curtains.webp",
+      "rect": [
+        4,
+        0,
+        636,
+        104
+      ],
+      "frames": 32,
+      "columns": 4,
+      "seconds": 5.9
+    },
+    {
+      "name": "footlights",
+      "file": "assets/scenery/ambient/day7-footlights.webp",
+      "rect": [
+        13,
+        233,
+        627,
+        127
+      ],
+      "frames": 32,
+      "columns": 4,
+      "seconds": 7.4
+    }
+  ],
+  "day8": [
+    {
+      "name": "night-market-lamps",
+      "file": "assets/scenery/ambient/day8-night-market-lamps.webp",
+      "rect": [
+        22,
+        0,
+        596,
+        122
+      ],
+      "frames": 32,
+      "columns": 4,
+      "seconds": 6.6
+    },
+    {
+      "name": "market-foreground-fire",
+      "file": "assets/scenery/ambient/day8-market-foreground-fire.webp",
+      "rect": [
+        6,
+        260,
+        618,
+        100
+      ],
+      "frames": 32,
+      "columns": 4,
+      "seconds": 7.9
+    }
+  ]
+}

@@ -7,8 +7,11 @@ extends Control
 
 signal picked(path_id: int)
 signal skill_picked
+signal ultimate_picked
 signal dismissed
 
+const UltimateFocus = preload("res://ui/ultimate_focus.gd")
+const SkillArt = preload("res://ui/skill_art.gd")
 const INNER := 47.0
 const OUTER := 120.0
 const SPREAD := 24.0
@@ -21,12 +24,32 @@ var _hover := -1
 var _time := 0.0
 var _priority: OptionButton
 var _mode: Button
+var _ultimate_focus: UltimateFocus
+var _evolve_button: Button
+var _capstone_skill: Button
+var _wish_path := 0
+var _wish_status: Dictionary = {}
+var _panel_skill: Dictionary = {}
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	z_index = 1
+	if plant.is_ultimate:
+		var power_plate := Ui.panel(0.98, Ui.GOLD_DIM, 10, 1)
+		power_plate.custom_minimum_size.x = 274.0
+		add_child(power_plate)
+		power_plate.add_child(make_ultimate_focus(false))
+	else:
+		_evolve_button = Ui.button("终极进化", 14, 65, 22, true)
+		_evolve_button.name = "UltimateEvolve"
+		_evolve_button.add_theme_color_override("font_disabled_color", Color("#d4be88"))
+		_evolve_button.hide()
+		_evolve_button.pressed.connect(func(): ultimate_picked.emit())
+		add_child(_evolve_button)
+		_capstone_skill = make_capstone_skill(38)
+		add_child(_capstone_skill)
 	_priority=OptionButton.new()
 	_priority.theme=Ui.make_theme()
 	_priority.add_item("优先照料：自动选择")
@@ -42,11 +65,26 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_time += delta
 	if plant!=null:
+		if _ultimate_focus != null:
+			var power_plate := _ultimate_focus.get_parent() as Control
+			var width := power_plate.size.x
+			var above := center() - Vector2(width * 0.5, 111.0)
+			power_plate.position = Vector2(clampf(above.x, 12.0, size.x - width - 12.0), maxf(104.0, above.y))
+		elif _evolve_button.visible:
+			for i in entries.size():
+				if not is_wish_entry(entries[i]):
+					continue
+				var angle := _petal_angle(i)
+				_evolve_button.position = _point(88, angle) - _evolve_button.size * 0.5
+				if _capstone_skill.visible:
+					_capstone_skill.position = _point(19, angle) - _capstone_skill.size * 0.5
+				break
 		_priority.visible=plant.type=="watch-bloom" and plant.tier(3)>=1
 		_mode.visible=plant.type=="vow-toad"
-		var controls_at:=Vector2(clampf(center().x-155,12,size.x-322),minf(center().y+59,size.y-_effects_height()-55))
-		_priority.position=controls_at;_priority.size=Vector2(310,35)
-		_mode.position=controls_at;_mode.size=Vector2(310,35)
+		if _priority.visible or _mode.visible:
+			var controls_at := Vector2(clampf(center().x-155,12,size.x-322), minf(center().y+59,size.y-_effects_height()-55))
+			_priority.position=controls_at;_priority.size=Vector2(310,35)
+			_mode.position=controls_at;_mode.size=Vector2(310,35)
 		if _priority.visible:
 			var selected:=0
 			for index in sim.cards.size():
@@ -58,6 +96,47 @@ func _process(delta: float) -> void:
 			_mode.text="%s · %s" % [mode_name,"切换契约" if status.ready else "再等%.1f秒" % status.left]
 			_mode.disabled=not status.ready or (not entries.is_empty() and not bool(entries[0].get("panel_enabled",true)))
 	queue_redraw()
+
+
+func make_ultimate_focus(mobile: bool) -> Control:
+	_ultimate_focus = UltimateFocus.new()
+	_ultimate_focus.sim = sim
+	_ultimate_focus.plant = plant
+	_ultimate_focus.mobile = mobile
+	_ultimate_focus.evolve_requested.connect(func(): ultimate_picked.emit())
+	_ultimate_focus.skill_requested.connect(func(): skill_picked.emit())
+	return _ultimate_focus
+
+
+func make_capstone_skill(edge: int) -> Button:
+	var button := Ui.button("", 14, edge, edge)
+	button.name = "CapstoneSkill"
+	button.hide()
+	button.pressed.connect(func(): skill_picked.emit())
+	button.draw.connect(func(): SkillArt.draw(button, Rect2(Vector2(4, 4), button.size - Vector2(8, 8)), _panel_skill, _time))
+	return button
+
+
+func is_wish_entry(entry: Dictionary) -> bool:
+	return _wish_path > 0 and int(entry.get("id", 0)) == _wish_path
+
+
+func refresh_ultimate(allow_skill: bool) -> void:
+	if _ultimate_focus != null:
+		_ultimate_focus.allow_skill = allow_skill
+		_ultimate_focus.refresh()
+		return
+	_wish_path = Upgrades.capstone(plant.upgrades) if plant.wish_unlocked() else 0
+	_wish_status = sim.ultimate_status(plant) if _wish_path > 0 else {}
+	if _evolve_button != null:
+		_evolve_button.visible = _wish_path > 0
+		_evolve_button.disabled = not bool(_wish_status.get("ready", false))
+	if _capstone_skill != null:
+		_panel_skill = sim.active_skill_status(plant) if _wish_path > 0 else {}
+		_capstone_skill.visible = _wish_path > 0 and int(_panel_skill.get("path", 0)) == _wish_path and bool(_panel_skill.get("unlocked", false))
+		_capstone_skill.disabled = not allow_skill or not bool(_panel_skill.get("ready", false))
+		_capstone_skill.tooltip_text = String(_panel_skill.get("name", ""))
+		_capstone_skill.queue_redraw()
 
 
 func center() -> Vector2:
@@ -88,7 +167,10 @@ func _gui_input(event: InputEvent) -> void:
 	var hit := hit_test(event.position)
 	if hit >= 0:
 		accept_event()
-		if bool(entries[hit].get("has_skill",false)) and skill_rect(hit).grow(3).has_point(event.position):skill_picked.emit()
+		if is_wish_entry(entries[hit]):
+			if bool(_wish_status.get("ready", false)):
+				ultimate_picked.emit()
+		elif bool(entries[hit].get("has_skill",false)) and skill_rect(hit).grow(3).has_point(event.position):skill_picked.emit()
 		else:picked.emit(int(entries[hit]["id"]))
 		return
 	accept_event()
@@ -124,7 +206,12 @@ func _input(event: InputEvent) -> void:
 
 
 func _draw() -> void:
-	if plant == null or entries.is_empty():
+	if plant == null:
+		return
+	if plant.is_ultimate:
+		_draw_effects()
+		return
+	if entries.is_empty():
 		return
 	var origin := center()
 	# 起点小环：告诉玩家"这是这株草木的菜单"
@@ -142,7 +229,8 @@ func _draw_petal(index: int) -> void:
 	var entry: Dictionary = entries[index]
 	var mid := _petal_angle(index)
 	var color: Color = entry["color"]
-	var ok: bool = bool(entry["ok"])
+	var wish := is_wish_entry(entry)
+	var ok := bool(_wish_status.get("ready", false)) if wish else bool(entry["ok"])
 	var hovered := index == _hover
 	var segments := 10
 	var outer := OUTER + (8.0 if hovered else 0.0)
@@ -178,6 +266,12 @@ func _draw_petal(index: int) -> void:
 	var font := Ui.medium_font()
 	var body := Ui.body_font()
 	var anchor := _point((INNER + outer) * 0.56, mid)
+	if wish:
+		anchor = _point(88, mid)
+		for line in [["愿力 %d" % plant.wish_total(), -15.0], ["%d 香火" % int(_wish_status.get("cost", 0)), 24.0]]:
+			var width := font.get_string_size(line[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+			draw_string(font, anchor + Vector2(-width * 0.5, line[1]), line[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Ui.GOLD_BRIGHT)
+		return
 	if bool(entry.get("has_skill",false)):
 		var status:Dictionary=sim.active_skill_status(plant)
 		if not bool(entry.get("panel_enabled",true)):status.ready=false
@@ -196,6 +290,8 @@ func _draw_petal(index: int) -> void:
 	var sub_color := Color(0.95, 0.85, 0.66, 0.95)
 	if ok:
 		sub = "%d 香火" % int(entry["cost"])
+		if sim.is_dawn_active():
+			sub_color = Color("#ffe4a6")
 		if not bool(entry.get("affordable", true)):
 			sub_color = Color(0.9, 0.5, 0.42, 0.95)
 	else:
@@ -224,12 +320,13 @@ func _draw_tooltip() -> void:
 	if _hover < 0 or _hover >= entries.size():
 		return
 	var entry: Dictionary = entries[_hover]
-	var text = String(entry.get("next_desc", ""))
-	if not bool(entry.get("ok",false)) and not bool(entry.get("has_skill",false)):
+	var wish := is_wish_entry(entry)
+	var text := String(_wish_status.get("reason", "") if wish else entry.get("next_desc", ""))
+	if not wish and not bool(entry.get("ok",false)) and not bool(entry.get("has_skill",false)):
 		text=String(entry.get("reason",""))+"。"+text
 	if text == "":
 		return
-	var title = "%s · %s" % [String(entry["name"]),
+	var title := "终极进化条件" if wish else "%s · %s" % [String(entry["name"]),
 		String(entry.get("next_name", "")) if String(entry.get("next_name", "")) != "" \
 		else "已满"]
 	var font := Ui.medium_font()
@@ -275,6 +372,8 @@ func _draw_legend() -> void:
 	# 菜单下端一行说明，贴着草木，不铺满屏
 	var origin := center()
 	var text := "最多两路 · 一路可到三阶"
+	if sim.is_dawn_active():
+		text += " · 天明八折"
 	var font := Ui.body_font()
 	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 	var at := origin + Vector2(-width * 0.5, 46.0)
@@ -286,7 +385,7 @@ func _draw_legend() -> void:
 func _draw_effects() -> void:
 	if sim == null:
 		return
-	var lines := sim.plant_effect_lines(plant)
+	var lines := sim.plant_effect_lines(plant, plant.is_ultimate)
 	if lines.is_empty():
 		lines.append("当前没有额外增益或减益")
 	var wrapped:Array=[]
@@ -330,7 +429,7 @@ func _draw_effect_text(at: Vector2, text: String) -> void:
 		elif "生产间隔" in context or "生产速度" in context: ink = Color("#bbb5ee")
 		elif "产出" in context or "香火" in context: ink = Color("#d5cf82")
 		elif "伤害" in context: ink = Color("#f0bd7d")
-		elif "护盾" in context or "罩" in text or "愿盾" in text: ink = Color("#9cbdda")
+		elif "护盾" in context or "罩" in text or "伞盾" in text or "愿盾" in text: ink = Color("#9cbdda")
 		var number := n.get_string()
 		draw_string(font,at,number,HORIZONTAL_ALIGNMENT_LEFT,-1,size_px,ink)
 		at.x += font.get_string_size(number,HORIZONTAL_ALIGNMENT_LEFT,-1,size_px).x

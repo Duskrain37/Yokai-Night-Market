@@ -104,8 +104,12 @@ def update_section(image, start, size):
 def compact_motion(pack, reference_file, source_root):
     """Store byte-identical source WebP only after Godot verified the decoded pixels."""
     references = json.loads(reference_file.read_text(encoding="utf-8"))
-    motion = json.loads(pack.file("data/actor_motion.json"))
-    paths = {info["file"] for info in motion.values()}
+    paths = set()
+    for manifest in ("data/actor_motion.json", "data/water_motion.json"):
+        motion = json.loads(pack.file(manifest))
+        for info in motion.values():
+            clip_files = info.get("clip_files", {})
+            paths.update(clip_files.get(clip, info["file"]) for clip in info["clips"])
     assert {path.removeprefix("res://") for path in references} == paths
     removed, added = set(), {}
     for path in sorted(paths):

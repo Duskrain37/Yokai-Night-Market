@@ -33,7 +33,7 @@ func tick(dt: float) -> void:
 		if s.time<float(event.at):keep.append(event);continue
 		var seen_bodies: Array=[]
 		for guest in s.zombies:
-			if not guest.alive():continue
+			if not s.enemy_target(guest):continue
 			guest.flare_reveal_until=maxf(guest.flare_reveal_until,s.time+6.0)
 			if guest.boss_role=="body":
 				var slot:int=guest.boss_meta.get("encounter_slot",0)
@@ -119,7 +119,9 @@ func update_toad(plant,dt: float) -> void:
 			plant.toad_income_timer+=dt
 			if plant.toad_income_timer>=interval:
 				plant.toad_income_timer-=interval
-				s.orbs.append({"x":plant.pos.x,"y":plant.pos.y-30,"target_y":plant.pos.y-8,"landed":false,"life":10.0,"value":roundi(50*(1+plant.production_bonus)),"phase":plant.phase,"dead":false,"auto_t":0.0})
+				var value := roundi(50 * (1 + plant.production_bonus))
+				s.record_wish_incense(plant, value)
+				s.orbs.append({"x":plant.pos.x,"y":plant.pos.y-30,"target_y":plant.pos.y-8,"landed":false,"life":10.0,"value":value,"phase":plant.phase,"dead":false,"auto_t":0.0})
 				plant.action_at=s.time;s.sfx("produce")
 		return
 	var interval: float=maxf(.2,float(Upgrades.EFFECTS["vow-toad"].interval[plant.tier(2)])-(.6 if plant.toad_mode=="overclock" else 0.0))/plant.attack_rate()
@@ -166,7 +168,7 @@ func coin_impact(shot,victim) -> void:
 		s.apply_shot_statuses(victim,shot)
 	var radius: float=shot.payload.get("coin_radius",0.0)
 	for guest in s.zombies:
-		if guest==victim or not guest.alive() or guest.pos.distance_to(center)>radius:continue
+		if guest==victim or not s.enemy_target(guest) or guest.pos.distance_to(center)>radius:continue
 		if s._guest_airborne(guest) and not s._owner_air(shot.owner_uid):continue
 		var amount: float=shot.damage*float(shot.payload.get("coin_splash",.5))
 		if guest.is_large() and bool(shot.payload.get("toad_large",false)):amount*=2

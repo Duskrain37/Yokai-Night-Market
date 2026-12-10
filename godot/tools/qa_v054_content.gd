@@ -99,7 +99,9 @@ func run():
  check("授牌十一秒再放",z.guest_special_at==16)
  low.armor=0;z.silence_until=20;s.time=16;s._tick_guest_special(z);check("沉默阻止授牌",low.armor==0)
  s=sim_for(11);z=s.spawn_zombie("oar-barge",0,{"x":1000})
- check("高阶舟仅水路且其他高阶不下水",z!=null and z.row in [1,3] and s.choose_spawn_row("mountain") not in [1,3])
+ var high_water = s.spawn_zombie("mountain", 3)
+ check("高阶舟仅水路，山魈可以水路出生",z!=null and z.row in [1,3] and high_water!=null and high_water.row==3)
+ high_water.dead=true
  var pos=s.cell_pos(4,1);z.pos=pos+Vector2(38,0);p=s.place_free("lily",4,1);var wall=s.place_free("wall",4,1);var hp: float=wall.hp
  s._step_barge(z,.1);s._step_barge(z,.1)
  check("同步划桨每轮撞击一次300",wall.hp==hp-300)

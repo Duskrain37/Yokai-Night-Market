@@ -180,8 +180,6 @@ func check_midrun_save() -> void:
 
 func check_tutorial_flow() -> void:
 	var sim = Sim.new()
-	var won = [false]
-	sim.on_win = func(): won[0] = true
 	sim.start_tutorial()
 	var dt = 1.0 / 60.0
 	var steps = 0
@@ -219,11 +217,12 @@ func check_tutorial_flow() -> void:
 	check("教学", "石磨落地后进入实战", String(sim.tutorial["step"]) == "battle"
 		and sim.main_plant_at(3, 2) != null, sim.tutorial_step())
 	steps = 0
-	while steps < int(40.0 / dt) and sim.tutorial_step() != "almanac":
+	while steps < int(40.0 / dt) and sim.tutorial_step() != "finishing":
 		sim.tick(dt)
 		sim.sounds.clear()
 		steps += 1
-	check("教学", "实战结束后引导看图鉴", sim.tutorial_step() == "almanac" and not won[0])
-	sim.finish_tutorial_almanac()
-	check("教学", "看完图鉴完成教程", won[0], "t=%.1f step=%s" % [sim.time,
+	check("教学", "实战结束后进入第一课收尾", sim.tutorial_step() == "finishing")
+	for i in int(2.0 / dt):
+		sim.tick(dt)
+	check("教学", "收尾后完成第一课", sim.tutorial_step() == "done", "t=%.1f step=%s" % [sim.time,
 		sim.tutorial_step()])

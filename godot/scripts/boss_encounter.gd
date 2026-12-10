@@ -7,6 +7,10 @@ var sim:
 	get:return _owner.get_ref() if _owner!=null else null
 var encounter_slot := 0
 var rate_scale := 1.0
+var endless_round := 0
+var endless_hp_mul := 1.0
+var endless_dmg_mul := 1.0
+var endless_rate_mul := 1.0
 var config: Dictionary = {}
 var id = ""
 var hp = 0.0
@@ -61,7 +65,7 @@ var major_wait_since = -1.0
 var adds_were_paused = false
 const EASY_HP_SCALE := 0.85
 
-func begin(owner, boss_id: String, last_batch: int = -1, preserve_queue := false) -> void:
+func begin(owner, boss_id: String, last_batch: int = -1, preserve_queue := false, round_no := 0) -> void:
 	_owner = weakref(owner)
 	id = boss_id
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/boss_balance.json"))
@@ -72,6 +76,9 @@ func begin(owner, boss_id: String, last_batch: int = -1, preserve_queue := false
 	max_hp = float(config.max_hp) * EASY_HP_SCALE * float(sim.difficulty_mult()["hp"]) * HEALTH_SCALE
 	rate_scale=float([1.0,1.5,2.0][sim.factor("boss_power")])
 	max_hp*=rate_scale
+	endless_round = round_no
+	if endless_round > 0:
+		_configure_endless()
 	hp = max_hp
 	began_at = sim.time
 	combat_at = sim.time + 3.0
@@ -92,6 +99,21 @@ func begin(owner, boss_id: String, last_batch: int = -1, preserve_queue := false
 	sim.banner={"text":"恶首现身 · "+String(config.name), "group":int(wave_end/Content.WAVES_PER_GROUP),
 		"groups":Content.wave_groups(sim.level),"t":3.0,"max":3.0,"ceremony":true}
 	sim.sfx("boss_intro")
+
+
+func _configure_endless() -> void:
+	if endless_round == 1:
+		if String(sim.level.get("boss_id", "")).is_empty() and Content.endless_threat(sim.level) < 1.2:
+			endless_hp_mul = 0.65
+	else:
+		endless_hp_mul = 1.6 * pow(1.65, endless_round - 2)
+	endless_rate_mul = minf(1.6, 1.0 + 0.08 * (endless_round - 1))
+	endless_dmg_mul = 1.0 + 0.15 * maxi(0, endless_round - 2)
+	max_hp *= endless_hp_mul
+	rate_scale *= endless_rate_mul
+	config.destruction_budget = int(config.destruction_budget) + int((endless_round - 1) / 2.0)
+	config["protected_columns"] = [1, 2]
+
 
 func _make_proxy(role: String,row: int,x: float,health: float,meta: Dictionary):
 	var tagged:=meta.duplicate(true)
@@ -167,10 +189,13 @@ func damage(proxy, amount: float, source: String = "", continuous := false) -> f
 	if damage_token!="" and hit_tokens.has(damage_token): return 0.0
 	if damage_token!="": hit_tokens[damage_token]=sim.time
 	var damage_value = amount
-	if proxy!=null: damage_value*=sim.guest_vulnerability(proxy)
-	if state=="recovery": damage_value*=1.25
+	var dawn_damage := damage_token.begins_with("percent:dawn:")
+	if not dawn_damage:
+		if proxy!=null: damage_value*=sim.guest_vulnerability(proxy)
+		if state=="recovery": damage_value*=1.25
 	if damage_token.begins_with("percent:"):damage_value=minf(damage_value,max_hp*0.01)
-	damage_value = Sim.quantized_damage(damage_carry, source, damage_value, continuous)
+	if not dawn_damage:
+		damage_value = Sim.quantized_damage(damage_carry, source, damage_value, continuous)
 	if damage_token.begins_with("percent:"): damage_value = minf(damage_value, max_hp * .01)
 	var before=hp
 	var dealt=minf(hp,damage_value)
@@ -207,12 +232,37 @@ func control(seconds: float,_proxy=null) -> void:
 		if action.has("warning_end"):
 			action.warning_end=float(action.warning_end)+granted
 
+func _periodic_plant_damage(proxy, amount: float, source: String, owner_uid: String, continuous: bool) -> void:
+	var target = proxy if proxy != null else body_targets[0] if not body_targets.is_empty() else null
+	var linked: bool = target != null and target.fox_linked
+	var dealt := damage(proxy, amount, source, continuous)
+	sim.record_wish_damage(owner_uid, dealt)
+	if linked:
+		sim.fox.relay_damage(target, dealt, "boss_periodic")
+
+
+func _pace_fox_charmed_attacks(dt: float, charm: Dictionary) -> void:
+	if charm.is_empty():
+		return
+	var end := float(charm.until)
+	var overlap := maxf(0.0, minf(sim.time, end) - maxf(sim.time - dt, end - sim.fox.ARRAY_SECONDS))
+	var delay := overlap * float(charm.amount)
+	small_at += delay
+	if state in ["small_warning","small_recovery","major_warning","major_hits","recovery","major_gap"]:
+		state_end += delay
+		if state in ["small_warning","major_warning","major_hits"] and action.has("warning_end"):
+			action.warning_end = float(action.warning_end) + delay
+
+
 func tick(dt: float) -> void:
 	effects=effects.filter(func(e):return float(e.at)+2.0>sim.time)
 	repair_marks=repair_marks.filter(func(e):return float(e.until)>sim.time)
 	if not alive(): return
+	var fox_charm: Dictionary = {} if body_targets.is_empty() else body_targets[0].attribute_penalties.get("fox-charm:haste", {})
 	# A poison/burn status shared across both lanes of the same body cannot multiply by lane count.
 	var burn=0.0;var bleed=0.0;var burn_source=""
+	var burn_owner := ""
+	var bleed_owner := ""
 	for z in body_targets:
 		sim.update_marks(z,dt)
 		z.hurt=maxf(0,z.hurt-dt)
@@ -220,17 +270,26 @@ func tick(dt: float) -> void:
 		if z.vuln_t>0: z.vuln_t=maxf(0,z.vuln_t-dt)
 		if z.burn_t>0:
 			z.burn_t=maxf(0,z.burn_t-dt)
-			if z.burn_dps>burn: burn=z.burn_dps;burn_source=z.burn_src
-		if z.bleed_t>0: z.bleed_t=maxf(0,z.bleed_t-dt);bleed=maxf(bleed,z.bleed_dps)
+			if z.burn_dps > burn:
+				burn = z.burn_dps
+				burn_source = z.burn_src
+				burn_owner = z.burn_owner_uid
+		if z.bleed_t > 0:
+			z.bleed_t = maxf(0, z.bleed_t - dt)
+			if z.bleed_dps > bleed:
+				bleed = z.bleed_dps
+				bleed_owner = z.bleed_owner_uid
 		if z.bomb_t>0:
 			z.bomb_t=maxf(0,z.bomb_t-dt)
 			if z.bomb_t<=0:
 				damage_token="percent:lobber:%d" % int(sim.time)
-				damage(z,minf(z.bomb_damage,max_hp*0.01),"lobber")
+				_periodic_plant_damage(z, minf(z.bomb_damage, max_hp * 0.01), "lobber", z.bomb_owner_uid, false)
 				z.bomb_damage=0.0
 	damage_token=""
-	if burn>0: damage(null,burn*dt,burn_source,true)
-	if bleed>0: damage(null,bleed*dt,"bell",true)
+	if burn > 0:
+		_periodic_plant_damage(null, burn * dt, burn_source, burn_owner, true)
+	if bleed > 0:
+		_periodic_plant_damage(null, bleed * dt, "bell", bleed_owner, true)
 	if not alive(): return
 	for z in sim.zombies:
 		if z.alive() and z.boss_meta.has("portal_at") and sim.time>=float(z.boss_meta.portal_at):
@@ -243,7 +302,7 @@ func tick(dt: float) -> void:
 		if not shot.dead: live_tokens["shot:"+shot.uid]=true
 	for key in hit_tokens.keys():
 		if not live_tokens.has(key) and float(hit_tokens[key])+1.0<sim.time: hit_tokens.erase(key)
-	var paused_adds=not major_queue.is_empty() or state in ["major_warning","major_hits","recovery","major_gap"]
+	var paused_adds=sim.is_dawn_active() or not major_queue.is_empty() or state in ["major_warning","major_hits","recovery","major_gap"]
 	_update_props(dt,paused_adds)
 	if not alive(): return
 	if state=="intro":
@@ -254,9 +313,10 @@ func tick(dt: float) -> void:
 	if sim.time<stun_until: return
 	if sim.time<sim.global_silence_until:
 		# Silence pauses future casts without expiring the warning into a burst on release.
-		state_end+=dt;small_at+=dt;adds_at+=dt
+		state_end+=dt;small_at+=dt;adds_at+=maxf(0.0,dt-sim.dawn_frame_pause)
 		if action.has("warning_end"):action.warning_end=float(action.warning_end)+dt
 		return
+	_pace_fox_charmed_attacks(dt, fox_charm)
 	match state:
 		"small_warning":
 			if sim.time>=state_end:
@@ -299,11 +359,23 @@ func tick(dt: float) -> void:
 
 
 func _final_wave() -> Array:
+	if endless_round > 0:
+		return sim.endless_current_waves
 	var waves: Array = sim.level["waves"]
 	return waves.slice(maxi(0, wave_end - Content.WAVES_PER_GROUP), wave_end)
 
 
 func _send_reinforcements() -> void:
+	if endless_round > 0:
+		var batches: Array = sim.endless_current_waves
+		if not batches.is_empty():
+			if not sim.spawn_queue.is_empty():
+				adds_at = sim.time + 1.0
+				return
+			sim.queue_roster(batches[reinforcement_index % batches.size()], -1, 1.0, false, true)
+			reinforcement_index += 1
+		adds_at = sim.time + 18.0 * (0.75 if sim.factor("rush") > 0 else 1.0)
+		return
 	var waves: Array = sim.level["waves"]
 	if waves.is_empty():
 		return
@@ -603,9 +675,9 @@ func _update_props(dt: float,paused_adds: bool) -> void:
 		z.hurt=maxf(0,z.hurt-dt)
 		z.vuln_t=maxf(0,z.vuln_t-dt);z.slow_t=maxf(0,z.slow_t-dt)
 		if z.burn_t>0:
-			z.burn_t=maxf(0,z.burn_t-dt);sim.damage_zombie(z,z.burn_dps*dt,true,false,String(z.burn_src))
+			z.burn_t=maxf(0,z.burn_t-dt);sim.damage_zombie(z,z.burn_dps*dt,true,false,String(z.burn_src),"",false,"",z.burn_owner_uid,false,false,true)
 		if z.bleed_t>0:
-			z.bleed_t=maxf(0,z.bleed_t-dt);sim.damage_zombie(z,z.bleed_dps*dt,true,false,"bell")
+			z.bleed_t=maxf(0,z.bleed_t-dt);sim.damage_zombie(z,z.bleed_dps*dt,true,false,"bell","",false,"",z.bleed_owner_uid,false,false,true)
 		if not z.alive():continue
 		sim.update_marks(z,dt)
 		z.cc_immune=maxf(0,z.cc_immune-dt)
@@ -630,6 +702,8 @@ func _update_props(dt: float,paused_adds: bool) -> void:
 			if host!=null:
 				_hurt_cell({"c":host.col,"r":host.row},300);break_prop(z);continue
 			if z.pos.x<=sim.cell_pos(2,z.row).x:break_prop(z);continue
+		elif sim.dawn_frame_pause > 0.0:
+			meta.next = float(meta.next) + sim.dawn_frame_pause
 		elif paused_adds or sim.time<z.silence_until:
 			meta.next=maxf(float(meta.next),sim.time+2.0)
 		elif sim.time>=float(meta.next):
@@ -656,10 +730,12 @@ func break_prop(z) -> void:
 	sim.sfx("boss_paper" if kind in ["paper_ferry","paper_seal"] else "boss_impact")
 
 func _hurt_cell(cell: Dictionary,amount: float) -> void:
-	amount = roundf(amount * SKILL_FORCE)
+	amount = roundf(amount * SKILL_FORCE * endless_dmg_mul)
 	if int(cell.c)<2:return
 	var p=target_plant(cell)
 	if not sim.plant_on_stage(p) or p.is_lily or p.ash:return
+	if endless_round > 0 and p.col + 1 in config.protected_columns:
+		return
 	var lethal_allowed=destruction_used<int(config.destruction_budget) and int(action.get("kills",0))<2
 	# Charged crabs are separate casts, but never split one frame into several losses.
 	if String(action.get("kind",""))!="major":lethal_allowed=destruction_used<int(config.destruction_budget) and absf(last_boss_destroy_at-sim.time)>0.0001
@@ -703,6 +779,7 @@ func _die() -> void:
 		if other!=self and other.alive():surviving_peer=true
 	for z in body_targets:z.dead=true;z.eating=false
 	if not surviving_peer:
+		sim.lantern_wave_saves = 0
 		for z in sim.zombies:
 			if not z.dead and z.boss_role=="":emit("release",z.pos)
 			z.dead=true;z.eating=false
@@ -718,7 +795,8 @@ func serialize() -> Dictionary:
 		"major_queue","fired","action","cell_cooldowns","repair_marks","destruction_used","supply_given","alternate","last_lane",
 		"lane_streak","last_major_row","cc_log","stun_until","total_damage","add_count","peak_adds","major_count","last_boss_destroy_at",
 		"major_wait_since","adds_were_paused","hit_tokens","damage_carry","effects", "body_row", "blink_from",
-		"blink_at", "smalls_to_blink", "small_casts", "reinforcement_index", "wave_end", "encounter_slot", "rate_scale"]:
+		"blink_at", "smalls_to_blink", "small_casts", "reinforcement_index", "wave_end", "encounter_slot", "rate_scale",
+		"endless_round", "endless_hp_mul", "endless_dmg_mul", "endless_rate_mul"]:
 		saved[name]=get(name)
 	var proxy_rows: Array=[]
 	for z in body_targets+props:
@@ -728,7 +806,7 @@ func serialize() -> Dictionary:
 
 func restore(owner,data: Dictionary) -> void:
 	encounter_slot=int(data.get("encounter_slot",0))
-	begin(owner,String(data.id), int(data.get("wave_end", -1)))
+	begin(owner,String(data.id), int(data.get("wave_end", -1)), false, int(data.get("endless_round", 0)))
 	for z in body_targets:z.dead=true
 	body_targets.clear();props.clear()
 	for name in data:

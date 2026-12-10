@@ -262,6 +262,15 @@ func _slots() -> void:
 	fix.pressed.connect(_swap_in_lily)
 	_fix_row.add_child(fix)
 	details.add_child(Ui.hline(Ui.GOLD_DIM, 1.0))
+	# 开战前把这张图的脾气说清楚：三句话，先看见什么、该怎么应对、最容易忘的一点。
+	var tips: Array = Content.week_tips(int(_level().get("day", 1)))
+	details.add_child(Ui.strong("本周特色", 17, Ui.GOLD))
+	for tip in tips:
+		var tip_line = Ui.label("· " + String(tip), 15, Ui.TEXT)
+		tip_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		tip_line.custom_minimum_size.x = 450
+		details.add_child(tip_line)
+	details.add_child(Ui.hline(Color(Ui.GOLD_DIM, 0.6)))
 	details.add_child(Ui.strong("今夜恶客 · 点选查看对策", 17, Ui.GOLD))
 	var enemies = Ui.vbox(2)
 	details.add_child(enemies)
@@ -412,20 +421,23 @@ func _refresh() -> void:
 		elif not _has_producer():
 			_warning.text = "没有产能草木，香火只靠天上掉的，会很难撑住。"
 		elif _needs_lily():
-			_warning.text = "水面要先放夜莲。\n当前卡组没有夜莲，可用下方按钮换入。"
+			_warning.text = ("夜莲能保护涨潮时泡水的草木。" if String(_level().get("map", "")) == "island" else "水面要先放夜莲。") \
+				+ "\n当前卡组没有夜莲，可用下方按钮换入。"
 		elif _picked.size() > _capacity():
 			_warning.text = "当前因子限带%d张，请取下多余草木。" % _capacity()
 		else:
 			_warning.text = ""
 		if _level().get("water_rows", []).is_empty():
+			var tidal := String(_level().get("map", "")) == "island"
 			var dry := PackedStringArray()
 			for type in _picked:
 				var def: Dictionary = Content.PLANTS[type]
-				if bool(def.get("lily", false)) or bool(def.get("water_only", false)):
+				if (bool(def.get("lily", false)) and not tidal) or bool(def.get("water_only", false)):
 					dry.append(String(def.name))
 			if not dry.is_empty():
+				var dry_note := "%s要种在常驻水格。" if tidal else "今夜没有水格，%s无处可种。"
 				_warning.text = (_warning.text + "\n" if not _warning.text.is_empty() else "") \
-					+ "今夜没有水格，%s无处可种。" % "、".join(dry)
+					+ dry_note % "、".join(dry)
 		if _level().get("map", "") == "cavern":
 			_warning.text = (_warning.text + "\n" if not _warning.text.is_empty() else "") \
 				+ "断台上的坑洞留不住草木。开战后可在卡槽查看哪些牌暂无落点。"
@@ -434,7 +446,8 @@ func _refresh() -> void:
 
 
 func _needs_lily() -> bool:
-	return not _level().get("water_rows", []).is_empty() and not _picked.has("lily")
+	var level := _level()
+	return (not level.get("water_rows", []).is_empty() or String(level.get("map", "")) == "island") and not _picked.has("lily")
 
 
 func _has_producer() -> bool:

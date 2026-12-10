@@ -9,6 +9,7 @@ const MenuScreen = preload("res://ui/screen_menu.gd")
 const LevelsScreen = preload("res://ui/screen_levels.gd")
 const PrepScreen = preload("res://ui/screen_prep.gd")
 const HudScreen = preload("res://ui/screen_hud.gd")
+const EndlessRecords = preload("res://scripts/endless_records.gd")
 const AlmanacScreen = preload("res://ui/screen_almanac.gd")
 const TrainingScreen = preload("res://ui/screen_training.gd")
 const Build = preload("res://data/build_info.gd")
@@ -18,7 +19,7 @@ var _loading_hold: Dictionary = {}
 var load_timings: Array=[]
 var _loading_busy := false
 
-const VERSION = "0.7.4"
+const VERSION = "0.8.0"
 const MOBILE_WORLD = Transform2D(0.0,Vector2(0.92,0.92),0.0,Vector2(120,40))
 var touch_router: Node
 const SAVE_PATH = "user://run.json"
@@ -79,11 +80,16 @@ var progress: Dictionary = {"cleared": [], "selected": 1, "loadout": []}
 var save_data: Dictionary = {}
 var run_slots: Array[Dictionary] = [{}, {}, {}]
 var run_snapshots: Array[Dictionary] = [{}, {}, {}]
+var _autosave_writer := Thread.new()
+var _autosave_slot := 0
 var active_slot := 0
 var _window_save_delay := -1.0
 var _window_changing := false
-var _visual_hold_left := 0.0
-var _visual_hold_gate := 0.0
+const BATTLE_STEP := 1.0 / 60.0
+const BATTLE_WORK_BUDGET_US := 7500
+var _battle_backlog := 0.0
+var _impact_gate := 0.0
+var _frame_sounds: Dictionary = {}
 
 var screen = "menu"
 var screen_node: Control = null
@@ -101,6 +107,7 @@ var ui_layer: CanvasLayer = null
 var ui_root: Control = null
 var _autosave_t = 0.0
 var _finished = false
+var _pending_endless = false
 
 var selected_level = 1
 var loadout: Array = []
@@ -112,6 +119,7 @@ var speed = 1.0
 var run_mode = "normal"
 var result = {}
 var tutorial_active = false
+var tutorial_lesson := 1
 
 var _music_players: Dictionary = {}
 var _music_current = "menu"
@@ -202,21 +210,21 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	_wait_for_autosave()
 	if sim!=null:
 		sim.on_win=Callable();sim.on_lose=Callable();sim.on_banner=Callable()
 
 
 func _process(delta: float) -> void:
+	if _autosave_writer.is_started() and not _autosave_writer.is_alive():
+		_wait_for_autosave()
 	_update_music(delta)
 	if _window_save_delay >= 0.0:
 		_window_save_delay -= delta
 		if _window_save_delay <= 0.0:
 			_window_save_delay = -1.0
 			save_settings()
-	_visual_hold_left = maxf(0.0, _visual_hold_left - delta)
-	_visual_hold_gate = maxf(0.0, _visual_hold_gate - delta)
-	if sim != null:
-		sim.visual_hold = _visual_hold_left > 0.0
+	_impact_gate = maxf(0.0, _impact_gate - delta)
 	if screen == "battle" and sim != null and not paused:
 		var blocked = hud != null and hud.has_method("blocks_simulation") \
 			and hud.blocks_simulation()
@@ -247,6 +255,9 @@ func _set_screen(node: Control, name: String) -> void:
 
 
 func _clear_battle() -> void:
+	if _pending_endless:
+		_pending_endless = false
+		clear_run()
 	if sim!=null:
 		sim.on_win=Callable();sim.on_lose=Callable();sim.on_banner=Callable()
 	if _battle_stage!=null and is_instance_valid(_battle_stage):_battle_stage.queue_free()
@@ -313,6 +324,13 @@ func open_almanac(tab: String = "plant", index: int = 0) -> void:
 	node.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	screen_node = node
 	screen = "almanac"
+	if tab == "guide":
+		visit_mechanics_book()
+
+
+func visit_mechanics_book() -> void:
+	if tutorial_active and sim != null:
+		sim.tutorial_task("almanac")
 
 
 func open_news() -> void:
@@ -350,11 +368,15 @@ func close_overlay() -> void:
 				bool(prep.get("training", false)),
 				int(prep.get("training_day", 1)))
 		"battle", "paused":
-			var tutorial_book = screen == "almanac" and tutorial_active and sim != null
+			var came_from = screen
+			var tutorial_visit = tutorial_active and sim != null and came_from in ["almanac", "settings"]
 			screen = "battle"
 			_clear_screen()
-			if tutorial_book and sim.tutorial_step() == "almanac":
-				sim.finish_tutorial_almanac()
+			if tutorial_visit:
+				if paused:
+					show_pause()
+				elif hud != null and is_instance_valid(hud):
+					hud.refresh()
 				return
 			if paused:
 				show_pause()
@@ -375,9 +397,24 @@ func show_training_menu() -> void:
 
 
 # ── 对局 ────────────────────────────────────────────────────────────────────
-func start_battle(level_id: int, cards: Array, mode = "normal", restore_data: Dictionary = {}) -> void:
+## 三课教程各自带自己的卡组，和外面选的卡无关。
+func tutorial_cards(lesson: int) -> Array:
+	match clampi(lesson, 1, 3):
+		2:
+			return Sim.TUTORIAL_PLANT_CELLS.keys()
+	return ["shooter", "wall"]
+
+
+func start_tutorial(lesson: int = 1) -> void:
+	tutorial_lesson = clampi(lesson, 1, 3)
+	start_battle(0, tutorial_cards(tutorial_lesson), "tutorial")
+
+
+func start_battle(level_id: int, cards: Array, mode = "normal", restore_data: Dictionary = {}, settled: Dictionary = {}) -> void:
 	if _loading_busy:
 		return
+	if mode == "tutorial":
+		cards = tutorial_cards(tutorial_lesson)
 	if not _qa or "--qa-load-probe" in OS.get_cmdline_user_args():
 		var map = _battle_map(level_id, mode)
 		var background = "res://assets/bg/map-%s.png" % map
@@ -386,7 +423,7 @@ func start_battle(level_id: int, cards: Array, mode = "normal", restore_data: Di
 		await _load_transition(_battle_resources(level_id, cards, background, map), "守夜将启", "res://assets/bg/loading-night.png")
 	_start_battle_now(level_id, cards, mode, restore_data.is_empty())
 	if not restore_data.is_empty():
-		sim.restore(restore_data)
+		sim.restore(restore_data.duplicate(true) if not mobile else restore_data)
 		board.set_map(Content.map_key(sim.level))
 		settings["difficulty"] = sim.difficulty
 		hud.refresh()
@@ -396,6 +433,12 @@ func start_battle(level_id: int, cards: Array, mode = "normal", restore_data: Di
 		paused = false
 	if mode == "normal" and restore_data.is_empty() and (not _qa or "--qa-week-guide" in OS.get_cmdline_user_args()):
 		_show_chapter_guide()
+	if not settled.is_empty():
+		_finished = true
+		_pending_endless = true
+		result = settled
+		_show_result(true)
+		play_music_scene("menu")
 
 
 func _show_chapter_guide() -> void:
@@ -405,6 +448,7 @@ func _show_chapter_guide() -> void:
 	if week in seen: return
 	var guide = preload("res://ui/chapter_guide.gd").new()
 	guide.week = week
+	guide.game = self
 	paused = true
 	guide.acknowledged.connect(func():
 		if not seen.has(week): seen.append(week)
@@ -429,7 +473,7 @@ func _start_battle_now(level_id: int, cards: Array, mode: String, save_initial :
 	sim.on_banner = func(text): pass
 	if mode == "tutorial":
 		tutorial_active = true
-		sim.start_tutorial()
+		sim.start_tutorial(tutorial_lesson)
 	else:
 		tutorial_active = false
 		var level = Content.get_level(level_id)
@@ -458,8 +502,8 @@ func _start_battle_now(level_id: int, cards: Array, mode: String, save_initial :
 	units.sim = sim
 	units.health_bars = String(settings["health_bars"])
 	units.tier_shapes = bool(settings["tier_shapes"])
-	_visual_hold_left = 0.0
-	_visual_hold_gate = 0.0
+	_battle_backlog = 0.0
+	_impact_gate = 0.0
 	_battle_parent().add_child(units)
 	boss_view=preload("res://scripts/boss_view.gd").new()
 	boss_view.sim=sim
@@ -469,10 +513,11 @@ func _start_battle_now(level_id: int, cards: Array, mode: String, save_initial :
 	ui_root.add_child(hud)
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_next_hud_refresh = 0.0
-	if not mobile:
+	if not mobile or sim.shore.map_key() == "island":
 		_guest_status=preload("res://ui/guest_status.gd").new()
 		_guest_status.sim=sim
 		_guest_status.unit_view=units
+		_guest_status.mobile=mobile
 		hud.add_child(_guest_status)
 		_guest_status.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var boss_ui=preload("res://ui/boss_hud.gd").new()
@@ -497,8 +542,10 @@ func _battle_map(level_id: int, mode: String) -> String:
 func _battle_resources(level_id: int, cards: Array, background: String, map: String) -> Array[String]:
 	var paths: Array[String] = [background]
 	paths.append_array(preload("res://scripts/shore_scenery.gd").resource_paths(map))
+	paths.append_array(preload("res://scripts/map_ambient_view.gd").resource_paths(map))
 	if map=="day6":
-		paths.append_array(["res://assets/scenery/cloud-platform.png","res://assets/scenery/cloud-veil.png"])
+		paths.append_array(["res://assets/scenery/cloud-platform.png",
+			"res://assets/scenery/cloud-platform-fringe.webp", "res://assets/scenery/cloud-veil.png"])
 	if mobile:
 		var day: int=int(Content.get_level(level_id).get("day",1))
 		for phase in ["battle","hot","final"]:paths.append(_music_path("day%d-%s" % [day,phase]))
@@ -516,6 +563,9 @@ func _battle_resources(level_id: int, cards: Array, background: String, map: Str
 	var allies = cards.duplicate()
 	allies.append("lantern")
 	for type in cards:
+		if Ultimates.has_ultimate(type):
+			allies.append(Ultimates.DEFINITIONS[type].ultimate_type)
+	for type in cards:
 		for path in range(1,4):allies.append("%s-e%d" % [type,path])
 	var foes = Content.plants_in_level(Content.get_level(level_id)) if level_id > 0 else ["ghost"]
 	if "sedan" in foes or "matchmaker" in foes:
@@ -523,9 +573,20 @@ func _battle_resources(level_id: int, cards: Array, background: String, map: Str
 	if map == "day4": foes.append_array(["ghost","reedboat"])
 	if "phaseguard" in foes or "tamer" in foes:
 		foes.append_array(["phase-veil", "phase-kite"])
+	if map in ["day3", "day4", "day5"]:
+		paths.append("res://assets/scenery/shore/water-contact.webp")
+		var water := preload("res://scripts/actor_frames.gd").water_catalog()
+		for actor in foes:
+			if water.has(actor):
+				paths.append("res://" + String(water[actor].file))
 	var motion = JSON.parse_string(FileAccess.get_file_as_string("res://data/actor_motion_mobile.json" if mobile and FileAccess.file_exists("res://data/actor_motion_mobile.json") else "res://data/actor_motion.json"))
 	if motion is Dictionary:
-		for actor in allies + foes + ["v052-boss-fx", "v052-plant-fx", "v052-projectiles", "v052-craters", "v053-buff-fx","v070-fx-flare","v070-fx-bloom","v070-fx-toad","v070-fx-wind-warden","v070-fx-mask-master","v070-fx-market-lamplord"]:
+		var actors: Array = allies + foes + ["v052-boss-fx", "v052-plant-fx", "v052-projectiles", "v052-craters", "v053-buff-fx", "v070-fx-flare", "v070-fx-bloom", "v070-fx-toad", "v070-fx-wind-warden", "v070-fx-mask-master", "v070-fx-market-lamplord"]
+		if map == "day7":
+			actors.append("scenery-troupe")
+		elif map == "day8":
+			actors.append_array(preload("res://scripts/chapter_scenery_view.gd").LAMP_ACTORS)
+		for actor in actors:
 			if motion.has(actor):
 				for file in motion[actor].get("clip_files",{"default":motion[actor].file}).values():paths.append("res://"+String(file))
 		var level := Content.get_level(level_id)
@@ -614,34 +675,28 @@ func _reveal_loaded() -> void:
 
 
 func _tick_battle(delta: float) -> void:
-	if sim == null:
+	if sim == null or paused or delta <= 0.0:
 		return
-	var step = 1.0 / 60.0
-	var scaled = delta * speed
-	var budget = 0.25
-	if paused or delta <= 0.0:
-		return
-	var guard = 0
-	while scaled > 0.0 and guard < 12:
-		var use = minf(step, scaled)
-		sim.tick(use)
-		scaled -= use
-		guard += 1
-		if sim.tutorial != null and String(sim.tutorial["step"]) == "done":
+	# Fast displays can render extra frames without rerunning collision tests.
+	_battle_backlog = minf(_battle_backlog + delta * speed, BATTLE_STEP * 12.0)
+	var yield_at := Time.get_ticks_usec() + BATTLE_WORK_BUDGET_US
+	while _battle_backlog + 0.00000001 >= BATTLE_STEP:
+		_battle_backlog -= BATTLE_STEP
+		sim.tick(BATTLE_STEP)
+		if screen != "battle" or (sim.tutorial != null and String(sim.tutorial["step"]) == "done"):
 			break
-	if not sim.visual_hold and board != null:
-		var amount: float = sim.shake
+		# Keep backlog bounded and yield to input and drawing after a costly step.
+		if Time.get_ticks_usec() >= yield_at:
+			break
+	if sim.hit_stop_requested > 0.0:
+		if _impact_gate <= 0.0 and not MarketArt.reduced_motion:
+			sim.shake = maxf(sim.shake, sim.hit_stop_requested * 21.0)
+			_impact_gate = 0.18
+		sim.hit_stop_requested = 0.0
+	if board != null:
+		var amount: float = 0.0 if MarketArt.reduced_motion else sim.shake
 		board.position = Vector2(sin(sim.time * 61.0) * amount * 0.5,
 			cos(sim.time * 53.0) * amount * 0.4)
-	if sim.hit_stop_requested > 0.0:
-		if _visual_hold_gate <= 0.0 and not MarketArt.reduced_motion:
-			_visual_hold_left = sim.hit_stop_requested
-			_visual_hold_gate = _visual_hold_left + 0.12
-			sim.visual_hold = true
-			for view in [board, units, boss_view]:
-				if view != null:
-					view.queue_redraw()
-		sim.hit_stop_requested = 0.0
 	_drain_sounds()
 	if String(sim.tutorial_step()) == "done" and tutorial_active:
 		finish_run(true)
@@ -658,16 +713,21 @@ func _tick_battle(delta: float) -> void:
 		_autosave_t += delta
 		if _autosave_t >= 8.0:
 			_autosave_t = 0.0
-			save_run()
+			_autosave_run()
 
 
 func _drain_sounds() -> void:
-	if sim == null:
+	if sim == null or sim.sounds.is_empty():
 		return
-	for i in sim.sounds.size():
-		var name = String(sim.sounds[i])
-		var detail: Dictionary = sim.sound_detail[i] if i < sim.sound_detail.size() else {}
-		play_sfx(name, detail)
+	if bool(settings["sound"]) and _sfx_volume > 0.0001 and not _qa:
+		_frame_sounds.clear()
+		for i in sim.sounds.size():
+			var name := String(sim.sounds[i])
+			if _frame_sounds.has(name):
+				continue
+			_frame_sounds[name] = true
+			var detail: Dictionary = sim.sound_detail[i] if i < sim.sound_detail.size() else {}
+			play_sfx(name, detail)
 	sim.sounds.clear()
 	sim.sound_detail.clear()
 
@@ -677,9 +737,13 @@ func finish_run(won: bool, z = null) -> void:
 		return
 	if screen != "battle" and screen != "result":
 		return
-	_finished = true
 	if paused:
 		return
+	if sim.endless_active:
+		if not won:
+			finish_endless_run()
+		return
+	_finished = true
 	result = {
 		"won": won,
 		"time": sim.time,
@@ -688,29 +752,41 @@ func finish_run(won: bool, z = null) -> void:
 		"level_id": sim.level_id,
 		"training": sim.training,
 		"tutorial": sim.tutorial != null,
+		"tutorial_lesson": sim.tutorial_lesson,
 		"summary": sim.battle_summary(),
 		"groups_completed": sim.completed_major_waves(),
 	}
 	_remember_bosses()
 	_update_records(won)
 	if sim.tutorial != null:
-		# 教过一遍就记一笔：封面主按钮只带没学过的人进教程
-		if won and not bool(progress.get("taught", false)):
-			progress["taught"] = true
+		# 教过一遍就记一笔：封面主按钮只带没学过的人进教程。
+		# 再按课分开记，训练页才能标出哪一课还没学。
+		if won:
+			var learned: Array = progress.get("tutorial_lessons", [])
+			if not learned.has(sim.tutorial_lesson):
+				learned.append(sim.tutorial_lesson)
+			progress["tutorial_lessons"] = learned
+			if not bool(progress.get("taught", false)):
+				progress["taught"] = true
 			save_progress()
 	if not sim.training and sim.tutorial == null:
 		run_snapshots[active_slot] = {"result": result.duplicate(true),
-			"sim": sim.serialize(), "saved_at": int(Time.get_unix_time_from_system())}
-		clear_run()
+			"sim": sim.serialize().duplicate(true), "saved_at": int(Time.get_unix_time_from_system())}
 		if won:
 			var cleared: Array = _night_ids(progress.get("cleared", []))
-			cleared.append(int(sim.level_id))
+			if not cleared.has(sim.level_id):
+				cleared.append(sim.level_id)
 			progress["cleared"] = cleared
-			progress["selected"] = Content.next_story_level(sim.level_id) if Content.next_story_level(sim.level_id)>0 else sim.level_id
+			var next_night := Content.next_story_level(sim.level_id)
+			selected_level = next_night if next_night > 0 else sim.level_id
 			# Every award is an independent persistent predicate; old three-star saves migrate lazily.
 			if not sim.cheated:
 				Nightmare.record(progress,sim.level_id,Array(result.summary.star_flags),sim.nightmare_factors)
 			save_progress()
+			_pending_endless = true
+			save_run(result)
+		else:
+			clear_run()
 	paused = false
 	screen = "result"
 	_clear_screen()
@@ -719,7 +795,50 @@ func finish_run(won: bool, z = null) -> void:
 	play_music_scene("menu")
 
 
+func can_start_endless() -> bool:
+	return _pending_endless and screen == "result" and sim != null
+
+
+func start_endless() -> void:
+	if not can_start_endless() or not sim.enter_endless(true):
+		return
+	_pending_endless = false
+	var previous := EndlessRecords.entry(records, sim.level_id, sim.difficulty, sim.cheated)
+	sim.endless_record_best = int(previous.get("best_waves", 0))
+	_finished = false
+	paused = false
+	_music_duck = 0.0
+	result = {}
+	screen = "battle"
+	_clear_screen()
+	hud.show()
+	hud.cancel_selection()
+	_autosave_t = 0.0
+	save_run()
+	_music_for_wave()
+
+
+func finish_endless_run() -> void:
+	if sim == null or not sim.endless_active or _finished or screen != "battle":
+		return
+	_finished = true
+	paused = false
+	_music_duck = 0.0
+	_remember_bosses()
+	var report := EndlessRecords.result(sim)
+	report["new_record"] = EndlessRecords.write(records, sim.level_id, sim.difficulty, report)
+	save_records()
+	result = {"won": true, "level_id": sim.level_id, "endless": report}
+	run_snapshots[active_slot] = {"result": result.duplicate(true),
+		"sim": sim.serialize().duplicate(true), "saved_at": int(Time.get_unix_time_from_system())}
+	clear_run()
+	_clear_screen()
+	_show_result(true)
+	play_music_scene("menu")
+
+
 func _show_result(won: bool) -> void:
+	screen = "result"
 	if hud != null and is_instance_valid(hud):
 		hud.visible = false
 	var node = load("res://ui/mobile_hud.gd").new() if mobile else HudScreen.new()
@@ -730,7 +849,6 @@ func _show_result(won: bool) -> void:
 	screen_node = node
 	ui_root.add_child(node)
 	node.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	screen = "result"
 
 
 func show_pause() -> void:
@@ -773,7 +891,7 @@ func restart_run() -> void:
 
 
 func back_to_menu() -> void:
-	if sim != null and not paused and screen == "battle" and not tutorial_active:
+	if sim != null and (not paused or sim.endless_active) and screen == "battle" and not tutorial_active:
 		save_run()
 	paused = false
 	tutorial_active = false
@@ -955,7 +1073,8 @@ func _handle_battle_click(pos: Vector2) -> void:
 
 # ── 设置与进度 ──────────────────────────────────────────────────────────────
 func battle_settings_locked() -> bool:
-	return sim!=null and not _finished and (screen in ["battle","settings","paused"] or overlay_from in ["battle","paused"])
+	# 第三课要教玩家在哪儿换难度，所以教程里这一项不锁；正式对局仍然只在局外改。
+	return sim!=null and not _finished and not tutorial_active and (screen in ["battle","settings","paused"] or overlay_from in ["battle","paused"])
 
 func set_setting(key: String, value) -> void:
 	if key=="difficulty" and battle_settings_locked():return
@@ -980,7 +1099,7 @@ func set_setting(key: String, value) -> void:
 		sim.collect_delay = float(value)
 	elif key == "cheats" and hud != null and is_instance_valid(hud):
 		hud.set_cheats_enabled(bool(value))
-	elif key == "speed" and screen == "battle" and not tutorial_active:
+	elif key == "speed" and screen == "battle":
 		apply_speed(float(value))
 	elif key == "ui_text_size":
 		_apply_ui_text_size()
@@ -1186,23 +1305,66 @@ func _records_v2() -> void:
 		records["legacy"] = legacy
 
 
-func save_run() -> void:
-	if sim == null or sim.training or sim.tutorial != null:
+func save_run(settled: Dictionary = {}) -> void:
+	if sim == null or sim.training or sim.tutorial != null or (_finished and settled.is_empty()):
 		return
-	var payload = {
-		"version": 1,
-		"level_id": sim.level_id,
-		"loadout": loadout.duplicate(),
-		"difficulty": sim.difficulty,
-		"sim": sim.serialize(),
-		"saved_at": int(Time.get_unix_time_from_system()),
-	}
+	_wait_for_autosave()
+	var payload := _run_snapshot(false)
+	if not settled.is_empty():
+		payload["settled"] = settled.duplicate(true)
 	save_data = payload
 	run_slots[active_slot] = payload
 	_write_slots()
 
 
+func _run_snapshot(capture_units: bool) -> Dictionary:
+	var state := sim.serialize(capture_units)
+	return {
+		"version": 1,
+		"level_id": sim.level_id,
+		"loadout": loadout.duplicate(),
+		"difficulty": sim.difficulty,
+		"sim": state.duplicate(true) if not mobile else state,
+		"saved_at": int(Time.get_unix_time_from_system()),
+	}
+
+
+func _autosave_run() -> void:
+	if mobile:
+		save_run()
+		return
+	if _autosave_writer.is_alive() or _finished:
+		return
+	_wait_for_autosave()
+	_autosave_slot = active_slot
+	var runs := run_slots.duplicate()
+	runs[active_slot] = _run_snapshot(true)
+	var path := ProjectSettings.globalize_path(_data_path(SLOTS_PATH))
+	var write := _finish_and_store_slots.bind(path, runs, run_snapshots.duplicate(), active_slot)
+	if _autosave_writer.start(write, Thread.PRIORITY_LOW) != OK:
+		_publish_autosave(write.call())
+
+
+func _wait_for_autosave() -> void:
+	if _autosave_writer.is_started():
+		_publish_autosave(_autosave_writer.wait_to_finish())
+
+
+func _publish_autosave(payload: Dictionary) -> void:
+	run_slots[_autosave_slot] = payload
+	if _autosave_slot == active_slot:
+		save_data = payload
+
+
+static func _finish_and_store_slots(path: String, runs: Array, snapshots: Array, slot: int) -> Dictionary:
+	var payload: Dictionary = runs[slot]
+	Sim.pack_captured_units(payload.sim)
+	_store_slots(path, {"runs": runs, "snapshots": snapshots})
+	return payload
+
+
 func clear_run() -> void:
+	_wait_for_autosave()
 	save_data = {}
 	run_slots[active_slot] = {}
 	_write_slots()
@@ -1211,22 +1373,28 @@ func clear_run() -> void:
 func set_run_slot(index: int) -> void:
 	if index < 0 or index >= SLOT_COUNT:
 		return
+	_wait_for_autosave()
 	active_slot = index
 	save_data = run_slots[index]
 	set_setting("active_slot", index)
 
 
 func _write_slots() -> void:
-	var path := _data_path(SLOTS_PATH)
+	# Explicit saves and clears must be the last writer, including on exit.
+	_wait_for_autosave()
+	_store_slots(ProjectSettings.globalize_path(_data_path(SLOTS_PATH)),
+		{"runs": run_slots, "snapshots": run_snapshots})
+
+
+static func _store_slots(path: String, data: Dictionary) -> void:
 	var temporary := path + ".pending"
 	var file := FileAccess.open(temporary, FileAccess.WRITE)
 	if file == null:
 		push_warning("无法写入守夜存档")
 		return
-	file.store_string(JSON.stringify({"runs": run_slots, "snapshots": run_snapshots}))
+	file.store_string(JSON.stringify(data))
 	file.close()
-	if DirAccess.rename_absolute(ProjectSettings.globalize_path(temporary),
-			ProjectSettings.globalize_path(path)) != OK:
+	if DirAccess.rename_absolute(temporary, path) != OK:
 		push_warning("无法替换守夜存档")
 
 
@@ -1259,7 +1427,7 @@ func continue_run() -> void:
 		show_levels()
 		return
 	loadout = _clean_loadout(Array(save_data.get("loadout", [])))
-	start_battle(int(save_data.get("level_id", 1)), loadout, "normal", payload)
+	start_battle(int(save_data.get("level_id", 1)), loadout, "normal", payload, save_data.get("settled", {}))
 
 
 func _load_state() -> void:
@@ -1384,6 +1552,10 @@ func music_style() -> String:
 
 ## 波次 → 段落：前六波「先锋」，第七波起「白热化」，最后两波「最终」。
 func wave_phase() -> String:
+	if sim.endless_active:
+		if sim.boss != null and sim.boss.alive():
+			return "final"
+		return "hot" if sim.endless_wave > 0 and sim.endless_wave % 4 in [0, 3] and sim.time >= sim.endless_rest_until else "battle"
 	var total = int(sim.level.get("waves", []).size())
 	var index = sim.wave_index
 	if bool(sim.level.get("special",false)) and sim.level.get("boss_checkpoints",[]).size()==8:
@@ -1455,7 +1627,7 @@ func _music_for_wave() -> void:
 		day = int(sim.level["day"])
 	var phase := wave_phase()
 	if phase == "battle" and bool(sim.level.get("special",false)):sim.battle_hot=false
-	if phase == "hot" and not sim.battle_hot and not sim.training and sim.tutorial == null:
+	if phase == "hot" and not sim.endless_active and not sim.battle_hot and not sim.training and sim.tutorial == null:
 		sim.battle_hot = true
 		if sim.banner.is_empty():
 			sim.banner = {"text": "夜半已至 · 来客渐急", "t": 3.4, "max": 3.4, "ceremony": true}
@@ -1891,6 +2063,8 @@ func _handle_cli() -> void:
 		if arg.begins_with("--prep="):
 			_qa_prep_level = clampi(int(arg.trim_prefix("--prep=")), 1,
 				Content.LEVELS.size())
+		if arg.begins_with("--lesson="):
+			tutorial_lesson = clampi(int(arg.trim_prefix("--lesson=")), 1, 3)
 	for arg in args:
 		if arg.begins_with("--screen="):
 			var target = arg.trim_prefix("--screen=")
@@ -1997,12 +2171,17 @@ func _handle_cli() -> void:
 					show_pause()
 				"tutorial":
 					loadout = ["shooter"]
-					start_battle(0, ["shooter"], "tutorial")
+					start_tutorial(tutorial_lesson)
 				"gridoff":
 					settings["show_grid"] = false
 					start_battle(1, loadout)
 					_qa_battle_seed()
 	if not _pending_capture.is_empty():
+		# 截图前先等资源加载与开场过渡走完，否则拍到的是加载页。
+		var waited := 0
+		while _loading_busy and waited < 900:
+			await get_tree().process_frame
+			waited += 1
 		if _qa_sim_seconds > 0.0 and sim != null:
 			var steps = int(_qa_sim_seconds * 60.0)
 			for i in steps:

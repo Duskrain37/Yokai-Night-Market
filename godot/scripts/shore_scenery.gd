@@ -1,6 +1,8 @@
 extends RefCounted
 ## Local props follow board projection; the island tide uses aligned whole-scene frames.
 const Geo = preload("res://scripts/geo.gd")
+const ShoreRules = preload("res://scripts/shore_dynamics.gd")
+const Art = preload("res://ui/market_art.gd")
 const ROOT = "res://assets/scenery/shore/"
 var art: Dictionary = {}
 
@@ -30,75 +32,204 @@ func _label(canvas: CanvasItem, p: Vector2, text: String, ink: Color = Color("#f
 	canvas.draw_rect(Rect2(pos+Vector2(-6,-16),Vector2(w+12,21)),Color(.065,.081,.079,.84))
 	canvas.draw_string(f,pos,text,HORIZONTAL_ALIGNMENT_LEFT,-1,15,ink)
 
-const TIDE_FRAMES := Vector2(416,484)
+const TIDE_FRAMES := Vector2(400, 508)
+const TIDE_PATCH := Rect2(1025, 70, 575, 769)
+const TIDE_LOOP_SECONDS := 8.0
+const ISLAND_STAGE_EDGES := [0.0, 186.0, 1410.0, 1600.0]
+const GATE_PANEL_FRAME := Vector2(208,320)
+const GATE_IMPACT_FRAME := Vector2(256,128)
+const BRIDGE_FRAME := Vector2(208,152)
 
-const GROUPS := {"day2":["dock","cargo","incense-boat","freight-boat"],"day3":["mat","buoy"],
-		"day4":["island-ebb","island-flood","island-turn","fog-watch-lamp"],
-		"day5":["cave-deck","cave-broken","cave-splinter","cave-gate-stone","cave-gate-grille"]}
+const GROUPS := {"day2":["dock","cargo","incense-boat","freight-boat","dock-wake","incense-boat-motion","freight-boat-motion"],
+		"day3":["mat","buoy","mat-motion"],
+		"day4":["island-ebb-base","island-flood-base","island-ebb","island-flood","island-turn","island-recede"],
+		"day5":["cave-deck","cave-broken","cave-splinter","cave-gate-stone","cave-gate-grille",
+			"cave-gate-motion","cave-gate-impact","cave-bridge-break","cave-bridge-repair"]}
 static func resource_paths(key: String) -> Array[String]:
 	var paths: Array[String] = []
 	for name in GROUPS.get(key,[]): paths.append(ROOT+String(name)+".webp")
-	if key=="day4": paths.append_array(["res://scripts/island_fog.gdshader","res://assets/scenery/cloud-veil.png"])
 	return paths
 
 func warm(key: String) -> void:
 	for name in GROUPS.get(key,[]): texture(name)
 
-func background(canvas: CanvasItem, s) -> void:
-	if not s.shore.enabled() or s.shore.map_key() != "island": return
+func background(canvas: CanvasItem, s) -> bool:
+	if not s.shore.enabled() or s.shore.map_key() != "island": return false
 	var d: Dictionary = s.shore.state
-	var age: float = float(s.time) - (float(d.tide_at) - s.shore.TIDE_TURN_TIME)
-	var transition: bool = float(d.tide_at) >= 0 and age >= 0.0 and age < s.shore.TIDE_TURN_TIME
-	var tex := texture("island-turn" if transition else ("island-flood" if d.wet else "island-ebb"))
-	if tex == null: return
-	var u := clampf(age/s.shore.TIDE_TURN_TIME,0,1)
-	var index := roundi(31*(u if d.tide_next else 1-u)) if transition else posmod(floori(s.time*12.0),24)
-	var patch := Rect2(Vector2(1075./1672.,124./941.)*Geo.canvas_size,Vector2(597./1672.,694./941.)*Geo.canvas_size)
-	canvas.draw_texture_rect_region(tex,patch,Rect2(Vector2(index%8,index/8)*TIDE_FRAMES,TIDE_FRAMES))
+	var still := "island-flood" if d.wet else "island-ebb"
+	var plate := texture(still + "-base")
+	if plate == null: return false
+	_draw_island_region(canvas, plate, Rect2(Vector2.ZERO, Geo.VIEW), Rect2(Vector2.ZERO, Geo.VIEW))
+	var transition_start := float(d.tide_at) - ShoreRules.TIDE_TURN_TIME
+	var age := float(s.time) - transition_start
+	var transition := float(d.tide_at) >= 0 and age >= 0.0 and age < ShoreRules.TIDE_TURN_TIME
+	if Art.reduced_motion and not transition:
+		return true
+	var clip := still
+	var index := 0
+	if transition:
+		clip = "island-turn" if d.tide_next else "island-recede"
+		index = roundi(31.0 * age / ShoreRules.TIDE_TURN_TIME)
+	else:
+		# During the warning, bring the tiny idle ripples back to their first
+		# pose. Both ends of the two action sequences join the still loops.
+		var clock := float(s.time) - maxf(0.0, float(d.tide_anim))
+		var phase := fposmod(clock / TIDE_LOOP_SECONDS, 1.0)
+		if float(d.tide_at) >= 0:
+			var terminal_phase := fposmod((transition_start - maxf(0.0, float(d.tide_anim))) / TIDE_LOOP_SECONDS, 1.0)
+			var correction := roundf(terminal_phase) - terminal_phase
+			phase = fposmod(phase + correction * smoothstep(-1.1, 0.0, age), 1.0)
+		index = posmod(roundi(phase * 32.0), 32)
+	var sheet := texture(clip)
+	if sheet != null:
+		var coordinates := Vector2(index % 8, floori(index / 8.0))
+		_draw_island_region(canvas, sheet, TIDE_PATCH, Rect2(coordinates * TIDE_FRAMES, TIDE_FRAMES))
+	return true
+
+
+func _draw_island_region(canvas: CanvasItem, tex: Texture2D, destination: Rect2, source: Rect2) -> void:
+	var ratio_y := Geo.canvas_size.y / Geo.VIEW.y
+	var shift_x: float = Geo.STAGE_CX - 798.0
+	if absf(shift_x) < .01:
+		canvas.draw_texture_rect_region(tex,
+			Rect2(destination.position * Vector2(1, ratio_y), destination.size * Vector2(1, ratio_y)), source)
+		return
+	var edges := [0.0, 186.0 + shift_x, 1410.0 + shift_x, Geo.canvas_size.x]
+	for band in 3:
+		var left := maxf(destination.position.x, ISLAND_STAGE_EDGES[band])
+		var right := minf(destination.end.x, ISLAND_STAGE_EDGES[band + 1])
+		if right <= left: continue
+		var project_left := remap(left, ISLAND_STAGE_EDGES[band], ISLAND_STAGE_EDGES[band + 1], edges[band], edges[band + 1])
+		var project_right := remap(right, ISLAND_STAGE_EDGES[band], ISLAND_STAGE_EDGES[band + 1], edges[band], edges[band + 1])
+		var offset := (left - destination.position.x) / destination.size.x
+		var width := (right - left) / destination.size.x
+		var rectangle := Rect2(project_left, destination.position.y * ratio_y, project_right - project_left, destination.size.y * ratio_y)
+		var subregion := Rect2(source.position.x + source.size.x * offset, source.position.y, source.size.x * width, source.size.y)
+		canvas.draw_texture_rect_region(tex, rectangle, subregion)
 
 func draw(canvas: CanvasItem, s) -> void:
 	if not s.shore.enabled(): return
 	match s.shore.map_key():
 		"market": _market(canvas,s)
 		"water": _rivers(canvas,s)
-		"island": _island(canvas,s)
 		"cavern": _cave(canvas,s)
 
 func _market(canvas:CanvasItem,s) -> void:
 	var d: Dictionary = s.shore.state
-	var end := Geo.BOARD_X + Geo.BOARD_W
+	var cargo: Array = d.cargo
 	for r in s.shore.DOCK_ROWS:
-		var foot := at(s,end+(46 if int(r)==1 else 92),int(r))
-		_sprite(canvas,"dock",foot+Vector2(9,20),108,Color(.85,.80,.72))
-	for c in d.cargo:
-		if bool(c.removed): continue
-		var p := cell(s,int(c.col),int(c.row)) + Vector2(0,22)
-		var width := 95.0
-		if c.has("hauled_at"):
-			var t := smoothstep(0,1,(s.time-float(c.hauled_at))/1.25)
-			var ship_pos := at(s,end+96,int(c.row))
-			for b in d.boats:
-				if not b.haul.is_empty() and b.haul.row==c.row and b.haul.col==c.col:
-					ship_pos=at(s,end+96,int(b.row)); break
-			p = p.lerp(ship_pos,t); width = lerpf(95,49,t)
-			canvas.draw_line(p+Vector2(8,-20),ship_pos-Vector2(8,8),Color("#b6a27c"),2,true)
-		_sprite(canvas,"cargo",p,width,Color(.90,.88,.80))
+		_sprite(canvas, "dock", _dock_foot(s, int(r)), 119, Color(.85, .80, .72))
+	for index in cargo.size():
+		var c: Dictionary = cargo[index]
+		if not bool(c.removed) and not c.has("hauled_at"):
+			_draw_cargo(canvas, index % 3, cell(s, int(c.col), int(c.row)) + Vector2(0, 22), 95.0)
 	for b in d.boats:
-		var r := int(b.row)
-		var f := smoothstep(0,1,(s.time-float(b.at))/maxf(.1,float(b.until)-float(b.at)))
-		var offset := 95.0
-		match String(b.phase):
-			"in": offset=lerpf(310,145,f)
-			"wait": offset=145
-			"dock": offset=lerpf(145,95,f)
-			"leave": offset=lerpf(95,320,f)
-		var foot := at(s,end+offset+(15 if r==1 else 39),r)+Vector2(0,18+2*sin(s.time*4+r))
-		_sprite(canvas,"freight-boat" if b.cargo else "incense-boat",foot,166,Color(.85,.86,.81),1+.024*sin(s.time*3+r))
-		for i in 3:
-			var y := float(i*5)
-			canvas.draw_line(foot+Vector2(18+y,3+y),foot+Vector2(80+y,4+y),Color(.61,.80,.78,.27),1,true)
+		var foot := _boat_foot(s, b)
+		var progress := _boat_progress(s, b)
+		var phase := String(b.phase)
+		var width := 216.0 if bool(b.cargo) else 206.0
+		_draw_boat_wake(canvas, foot, phase, progress, float(s.time))
+		var extension := 1.0 if phase == "unload" else 0.0
+		if phase == "dock":
+			extension = smoothstep(.42, .94, progress)
+		elif phase == "leave" and not bool(b.get("leave_from_wait", false)):
+			extension = 1.0 - smoothstep(0.0, .18, progress)
+		var actor := "freight-boat" if bool(b.cargo) else "incense-boat"
+		var frame := Vector2(180, 104 if bool(b.cargo) else 158)
+		_draw_prop_motion(canvas, actor, frame, foot, width, float(s.time) * 12.0 + int(b.row), Color(.91, .89, .82))
+		if extension > .01:
+			var ramp_joint := foot + Vector2(-width * .23, -width * .125)
+			var shore_joint := _dock_foot(s, int(b.row)) + Vector2(31, -30)
+			_draw_gangplank(canvas, ramp_joint, ramp_joint.lerp(shore_joint, extension))
 		if b.phase == "wait":
-			_label(canvas,foot+Vector2(-40,-57),"候泊 %d" % ceili(float(b.until)-s.time))
+			_label(canvas,foot+Vector2(-52,-55),"候泊 %d" % ceili(float(b.until)-s.time))
+		elif not b.haul.is_empty() and b.phase == "unload":
+			for index in cargo.size():
+				var c: Dictionary = cargo[index]
+				if c.row == b.haul.row and c.col == b.haul.col:
+					var start := cell(s, int(c.col), int(c.row)) + Vector2(0, 22)
+					var hold := foot + Vector2(-13, -22)
+					var loading := start.lerp(hold, progress) - Vector2(0, sin(progress * PI) * 46.0)
+					var pulley := foot + Vector2(-54, -83)
+					var sling := loading - Vector2(4, lerpf(57, 25, progress))
+					canvas.draw_polyline(PackedVector2Array([pulley, pulley.lerp(sling, .58) + Vector2(0, 6), sling]), Color("#b3a17d"), 1.8, true)
+					_draw_cargo(canvas, index % 3, loading, lerpf(95.0, 52.0, progress))
+					break
+
+
+func _dock_foot(s, row: int) -> Vector2:
+	var end := Geo.BOARD_X + Geo.BOARD_W
+	return at(s, end + (71.0 if row == 1 else 103.0), row) + Vector2(9, 24)
+
+
+func _boat_progress(s, boat: Dictionary) -> float:
+	return smoothstep(0.0, 1.0, (s.time - float(boat.at)) / maxf(.1, float(boat.until) - float(boat.at)))
+
+
+func _boat_foot(s, boat: Dictionary) -> Vector2:
+	var row := int(boat.row)
+	var progress := _boat_progress(s, boat)
+	var moored := 162.0 if row == 1 else 185.0
+	var offset := moored
+	match String(boat.phase):
+		"in": offset = lerpf(355.0, moored + 54.0, progress)
+		"wait": offset = moored + 54.0
+		"dock": offset = lerpf(moored + 54.0, moored, progress)
+		"leave": offset = lerpf(moored + (54.0 if bool(boat.get("leave_from_wait", false)) else 0.0), 355.0, progress)
+	return at(s, Geo.BOARD_X + Geo.BOARD_W + offset, row) + Vector2(0, 18 + 2.6 * sin(s.time * 3.3 + row))
+
+
+func _draw_cargo(canvas: CanvasItem, variant: int, foot: Vector2, width: float) -> void:
+	if variant == 0:
+		_sprite(canvas, "cargo", foot, width, Color(.90, .88, .80))
+	else:
+		var tex := Ui.sprite("obstacle-market-%d" % variant)
+		if tex != null:
+			var size := Vector2(width * 1.09, width * 1.09 * tex.get_height() / tex.get_width())
+			canvas.draw_texture_rect(tex, Rect2(foot - Vector2(size.x * .5, size.y), size), false, Color(.99, .92, .79))
+	var seal := foot + Vector2(width * .22, -width * .27)
+	canvas.draw_line(seal - Vector2(0, 5), seal + Vector2(0, 6), Color("#a88254"), 1.5, true)
+	canvas.draw_colored_polygon(PackedVector2Array([seal, seal + Vector2(5, 4), seal + Vector2(1, 11), seal + Vector2(-3, 4)]), Color("#9e542f"))
+
+
+func _draw_gangplank(canvas: CanvasItem, joint: Vector2, end: Vector2) -> void:
+	if end.distance_squared_to(joint) < 16.0:
+		return
+	var rail := (end - joint).normalized().orthogonal() * 7.4
+	var vertices := PackedVector2Array([joint - rail, end - rail * .83, end + rail * .83, joint + rail])
+	canvas.draw_colored_polygon(vertices, Color("#705238"))
+	canvas.draw_line(vertices[0], vertices[1], Color("#bc9664"), 2.1, true)
+	canvas.draw_line(vertices[3], vertices[2], Color("#382e24"), 2.1, true)
+	var planks := maxi(2, floori(joint.distance_to(end) / 9.5))
+	for i in range(1, planks):
+		var peg := joint.lerp(end, float(i) / planks)
+		canvas.draw_line(peg - rail * .93, peg + rail * .93, Color("#493624"), 1.6, true)
+	canvas.draw_circle(joint, 3.2, Color("#856843"), true, -1, true)
+
+
+func _draw_boat_wake(canvas: CanvasItem, foot: Vector2, phase: String, progress: float, clock: float) -> void:
+	var wake := texture("dock-wake")
+	if wake == null:
+		return
+	var index := posmod(floori(clock * 17.0), 32)
+	var strength := .68 if phase == "in" or phase == "leave" else .24
+	if phase == "dock":
+		index = roundi(progress * 31.0)
+		strength = .24 + .71 * sin(progress * PI)
+	var frame := Rect2(Vector2(index % 8, floori(float(index) / 8.0)) * Vector2(190, 76), Vector2(190, 76))
+	canvas.draw_texture_rect_region(wake, Rect2(foot - Vector2(143, 24), Vector2(318, 61)), frame, Color(1, 1, 1, strength))
+
+
+func _draw_prop_motion(canvas: CanvasItem, id: String, frame_size: Vector2, foot: Vector2,
+		width: float, clock: float, tint: Color) -> void:
+	var sheet := texture(id + "-motion")
+	if sheet == null:
+		_sprite(canvas, id, foot, width, tint)
+		return
+	var index := posmod(floori(clock), 32)
+	var size := Vector2(width, width * frame_size.y / frame_size.x)
+	var source := Rect2(Vector2(index % 8, floori(float(index) / 8.0)) * frame_size, frame_size)
+	canvas.draw_texture_rect_region(sheet, Rect2(foot - Vector2(size.x * .5, size.y), size), source, tint)
 
 func _rivers(canvas:CanvasItem,s) -> void:
 	var d: Dictionary = s.shore.state
@@ -116,56 +247,100 @@ func _rivers(canvas:CanvasItem,s) -> void:
 		var foot := p if int(m.current)==0 else q
 		if float(m.end)>s.time:
 			foot=foot.lerp(q if int(m.to)==1 else p,smoothstep(0,1,(s.time-float(m.start))/(float(m.end)-float(m.start))))
-		_sprite(canvas,"mat",foot+Vector2(0,22+1.5*sin(s.time*3)),108,Color(.80,.86,.76))
 		var notice: bool = float(d.flow_at)>s.time
-		var flow := (-1 if int(d.flow)>0 else 1) if notice else int(d.flow)
+		if float(m.end) > s.time:
+			var heading := 1.0 if int(m.to) == 1 else -1.0
+			var tail := foot + Vector2(-29 * heading, 15)
+			for ripple in 3:
+				var spread := fposmod(s.time * 1.9 + float(ripple) / 3.0, 1.0)
+				var x := -heading * (11 + 33 * spread)
+				var y := 3 + 4 * spread
+				canvas.draw_polyline(PackedVector2Array([tail + Vector2(x, -y), tail + Vector2(x - 8 * heading, 0),
+					tail + Vector2(x, y)]), Color(.61, .77, .72, .43 * (1.0 - spread)), 1.6, true)
+		_draw_prop_motion(canvas, "mat", Vector2(158, 62), foot + Vector2(0, 22), 108,
+			float(s.time) * 10.0 + r, Color(.80,.86,.76))
+		if not notice:
+			continue
+		var flow := -1 if int(d.flow) > 0 else 1
 		flow*=1 if r==1 else -1
-		if flow == 0: continue
-		for j in 10:
-			var drift := fposmod(float(j)*139+s.time*(25 if flow<0 else -32),Geo.BOARD_W)
-			var f := at(s,Geo.BOARD_X+drift,r)+Vector2(0,23+9*sin(j*2.5+s.time*.7))
-			canvas.draw_arc(f+Vector2(8,2),12,.3,2.5,12,Color(.61,.79,.69,.25),1,true)
-			var k := Vector2(6*flow,2+sin(s.time*3+j)*1.2)
-			canvas.draw_colored_polygon(PackedVector2Array([f-k,f+Vector2(-1,-4),f+k,f+Vector2(1,4)]),Color(.64,.69,.42,.72))
-		if notice: _label(canvas,cell(s,5,r)+Vector2(0,37),"顺流将至" if flow>0 else "逆流将至",Color("#c6d8bc"))
+		for j in 3:
+			var marker := cell(s, 3 + j, r) + Vector2(sin(s.time * 3) * 7 * flow, 14)
+			canvas.draw_polyline(PackedVector2Array([marker + Vector2(-7 * flow, -6),
+				marker + Vector2(7 * flow, 0), marker + Vector2(-7 * flow, 6)]), Color(.74,.82,.62,.75), 2.2, true)
+		_label(canvas,cell(s,5,r)+Vector2(0,37),"顺流将至" if flow>0 else "逆流将至",Color("#c6d8bc"))
 
-func _island(canvas:CanvasItem,s) -> void:
-	var d: Dictionary = s.shore.state
-	var foot := Vector2(Geo.canvas_size.x*.83,Geo.canvas_size.y*.944)
-	var notice: bool = float(d.fog_notice) > s.time
-	var fog_now: bool = s.time >= float(d.fog_at) and s.time < float(d.fog_until)
-	var amount := (.7+.3*sin(s.time*9)) if notice else (.48 if fog_now else .16)
-	canvas.draw_circle(foot-Vector2(0,32),31,Color(.93,.65,.28,.24*amount),true,-1,true)
-	_sprite(canvas,"fog-watch-lamp",foot,48,Color(.74+amount*.26,.76+amount*.24,.73+amount*.22))
-	if notice or fog_now:
-		var text := "雾至 · %d 秒" % ceili(float(d.fog_notice)-s.time) if notice else "海雾未散"
-		_label(canvas,foot+Vector2(2,19),text,Color("#efe0af"))
-	else: _label(canvas,foot+Vector2(2,19),"候雾灯",Color("#c7be9f"))
+static func cave_gate_lowering(clock: float, start: float, until: float) -> float:
+	return minf(smoothstep(0.0,.32,clock-start), 1.0-smoothstep(0.0,.44,clock-until))
+
+
+func _cave_runner(canvas: CanvasItem, s) -> void:
+	var start := at(s, ShoreRules.CAVE_GATE_X, 0) - Vector2(0, 22)
+	var finish := at(s, ShoreRules.CAVE_GATE_X, 3) + Vector2(0, 51)
+	var runner := PackedVector2Array([start-Vector2(14,0), start+Vector2(14,0),
+		finish+Vector2(20,0), finish-Vector2(20,0)])
+	canvas.draw_colored_polygon(runner, Color(.078,.092,.087,.84))
+	for side: float in [-1.0,1.0]:
+		canvas.draw_line(start+Vector2(12*side,0),finish+Vector2(18*side,0),Color("#58605a"),4.5,true)
+		canvas.draw_line(start+Vector2(14*side,0),finish+Vector2(20*side,0),Color("#797667"),1.25,true)
+	canvas.draw_line(start, finish, Color("#151e1e"), 6.5, true)
+	canvas.draw_line(start+Vector2(-3,0),finish+Vector2(-3,0),Color("#72695a"),1.2,true)
+
+
+static func local_prop_frame(progress: float) -> int:
+	return roundi(clampf(progress, 0.0, 1.0) * 31.0)
+
+
+func _draw_prop_atlas(canvas: CanvasItem, id: String, at: Vector2, frame_size: Vector2, anchor: Vector2,
+		progress: float, pixel_scale: float, tint := Color.WHITE) -> bool:
+	var atlas := texture(id)
+	if atlas == null:
+		return false
+	var index := local_prop_frame(progress)
+	var cell_index := Vector2(index % 8, floori(index / 8.0))
+	canvas.draw_texture_rect_region(atlas, Rect2(at-anchor*pixel_scale,frame_size*pixel_scale),
+		Rect2(cell_index*frame_size,frame_size), tint, false, true)
+	return true
+
+
+func _gate_impact(canvas: CanvasItem, base: Vector2, scale: float, age: float) -> void:
+	if age < 0.0 or age > .45:
+		return
+	_draw_prop_atlas(canvas,"cave-gate-impact",base+Vector2(0,-28)*scale,
+		GATE_IMPACT_FRAME,GATE_IMPACT_FRAME*.5,age/.45,scale*.5)
+
+
+func _cave_gate(canvas: CanvasItem, s, row: int, d: Dictionary) -> void:
+	var x := ShoreRules.CAVE_GATE_X
+	var scale := Geo.scale_at_flat(Vector2(x,s.row_y(row)),s.rows)
+	var base := at(s,x,row) + Vector2(0,36)*scale
+	var active := row == int(d.gate_row)
+	var lowering := cave_gate_lowering(s.time, float(d.gate_start), float(d.gate_until)) if active else 0.0
+	var grille := base - Vector2(0, 58.0 * (1.0 - lowering)) * scale
+	var far := base + Vector2(20,-60)*scale
+	var near := base + Vector2(-18,-4)*scale
+	_sprite(canvas,"cave-gate-stone",base,74*scale,Color(.95,.96,.91),.83)
+	canvas.draw_line(far,near,Color("#8f8570"),10.0*scale,true)
+	canvas.draw_line(far+Vector2(1,0),near+Vector2(1,0),Color("#222a29"),6.0*scale,true)
+	canvas.draw_line(far+Vector2(3,0),near+Vector2(3,0),Color("#b4a181"),1.1*scale,true)
+	var top := Vector2(0,-92)*scale
+	for foot: Vector2 in [far,near]:
+		canvas.draw_line(foot,foot+top,Color("#293130"),11.0*scale,true)
+		canvas.draw_line(foot+Vector2(-2,0),foot+top+Vector2(-2,0),Color("#64655a"),5.0*scale,true)
+		canvas.draw_line(foot+Vector2(2,0),foot+top+Vector2(2,0),Color("#151c1c"),2.5*scale,true)
+		canvas.draw_circle(foot+top, 4.2*scale, Color("#8d7958"), true, -1, true)
+	if not _draw_prop_atlas(canvas,"cave-gate-motion",base,GATE_PANEL_FRAME,Vector2(104,318),lowering,scale*.5):
+		_sprite(canvas,"cave-gate-grille",grille,60*scale,Color(.80+.12*lowering,.77+.12*lowering,.70),.82)
+	if lowering > .20:
+		canvas.draw_line(far,near,Color(.89,.68,.37,.46*lowering),2.4*scale,true)
+	if active:
+		_gate_impact(canvas, base, scale, s.time - float(d.gate_start) - .32)
+
 
 func _cave(canvas:CanvasItem,s) -> void:
 	var d: Dictionary = s.shore.state
-	var gatex := Geo.BOARD_X + 8.0*Geo.CELL_W + 9
-	for r in 4:
-		var foot := at(s,gatex,r)+Vector2(0,20)
-		var lowering := 0.0
-		if r == int(d.gate_row):
-			var ease_down := smoothstep(0,1,(s.time-float(d.gate_start))/.32)
-			var ease_up := 1.0-smoothstep(0,1,(s.time-float(d.gate_until))/.44)
-			lowering = minf(ease_up,ease_down)
-		# Both ends stay on the same crossing line as the collision stop.
-		var scale := Geo.scale_at_flat(Vector2(gatex,s.row_y(r)),s.rows)
-		var base := foot+Vector2(0,13)*scale
-		canvas.draw_line(base+Vector2(7,-54)*scale,base+Vector2(-7,-5)*scale,Color(.035,.045,.04,.58),18*scale,true)
-		_sprite(canvas,"cave-gate-stone",base,42*scale,Color(.79,.83,.79),1.38)
-		# Guide timbers stand at either end; the grille rises in their slots.
-		for marker in [Vector2(-14,-6),Vector2(15,-51)]:
-			var peg: Vector2=base+marker*scale
-			canvas.draw_line(peg+Vector2(-2,0),peg+Vector2(-2,-35)*scale,Color("#172222"),6*scale,true)
-			canvas.draw_line(peg,peg+Vector2(0,-35)*scale,Color("#584a36"),3*scale,true)
-			canvas.draw_circle(peg+Vector2(0,-33)*scale,2.2*scale,Color("#937850"),true,-1,true)
-		_sprite(canvas,"cave-gate-grille",base+Vector2(0,-34+32*lowering)*scale,34*scale,Color(.84,.80,.69),1.33)
-		if lowering > .2:
-			canvas.draw_line(base+Vector2(7,-54)*scale,base+Vector2(-7,-5)*scale,Color(.76,.60,.34,.33*lowering),2*scale,true)
+	_cave_runner(canvas, s)
+	for row in 4:
+		_cave_gate(canvas, s, row, d)
 	for b in d.bridges:
 		var c := int(b.col); var r := int(b.row)
 		var p := cell(s,c,r)+Vector2(0,22)
@@ -173,14 +348,12 @@ func _cave(canvas:CanvasItem,s) -> void:
 		var x_scale := 1.10 if c in [6,7] else 1.0
 		var w := 145.0*x_scale
 		_sprite(canvas,"cave-broken",p,w,Color(.80,.78,.73),.53)
-		if bool(b.intact):
-			_sprite(canvas,"cave-deck",p+Vector2(0,-8*(1-f)),w,Color(.80,.78,.73,f),.53)
-		elif f < 1.0:
-			for i in 5:
-				var q := p+Vector2((i-2)*(8+f*15),-14+43*f*f-32*f*(1-f))
-				canvas.draw_set_transform(q, f*(i-2)*.72)
-				_sprite(canvas,"cave-splinter",Vector2.ZERO,25-i*2,Color(.80,.74,.68,1-f))
-				canvas.draw_set_transform(Vector2.ZERO)
+		if f < 1.0:
+			var clip := "cave-bridge-repair" if bool(b.intact) else "cave-bridge-break"
+			if not _draw_prop_atlas(canvas,clip,p,BRIDGE_FRAME,Vector2(104,82),f,x_scale,Color(.80,.78,.73)):
+				_sprite(canvas,"cave-deck",p,w,Color(.80,.78,.73,f if b.intact else 1-f),.53)
+		elif bool(b.intact):
+			_sprite(canvas,"cave-deck",p,w,Color(.80,.78,.73),.53)
 		elif int(d.wood)>0:
 			_label(canvas,p+Vector2(0,6),"补桥",Color("#dec394"))
 	if int(d.wood)>0:

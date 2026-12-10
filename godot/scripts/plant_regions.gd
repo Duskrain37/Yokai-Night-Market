@@ -13,7 +13,10 @@ static func height(plant, rows: int) -> float:
 
 static func skill_rect(plant, rows: int) -> Rect2:
 	var h := height(plant, rows)
-	return Rect2(foot(plant, rows) + Vector2(0, -h * 0.32) - Vector2(21, 21), Vector2(42, 42))
+	var offset := Vector2(h * .52, -h * .88) if plant.is_ultimate else Vector2(0, -h * .32)
+	if plant.type == "ultimate-cat":
+		offset.x = h * .64
+	return Rect2(foot(plant, rows) + offset - Vector2(21, 21), Vector2(42, 42))
 
 static func upgrade_rect(plant, rows: int) -> Rect2:
 	var h := height(plant, rows)

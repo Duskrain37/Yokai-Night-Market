@@ -96,12 +96,15 @@ func run() -> void:
 	check("全部来源到期归零",target.damage_penalty==0 and target.haste_penalty==0)
 	var armored := values.spawn_zombie("straw", 0)
 	values.damage_zombie(armored, armored.max_armor * 0.36)
-	check("护具缺口触发 60 到 100 毫秒顿帧", values.hit_stop_requested >= 0.06 and values.hit_stop_requested <= 0.10)
+	check("护具缺口触发打击反馈", values.hit_stop_requested >= 0.06 and values.hit_stop_requested <= 0.10)
 	sim.request_hit_stop(0.09)
 	var before := float(sim.time)
-	game._tick_battle(0.016)
-	game._tick_battle(0.016)
-	check("画面顿帧时模拟时钟继续前进", sim.visual_hold and float(sim.time) > before + 0.02)
+	for i in 3:
+		game._tick_battle(1.0 / 240.0)
+	check("渲染高刷不会多跑模拟步", float(sim.time) == before)
+	game._tick_battle(1.0 / 240.0)
+	check("打击反馈不暂停画面或模拟", sim.shake > 0.0 and sim.hit_stop_requested == 0.0
+		and is_equal_approx(float(sim.time) - before, 1.0 / 60.0))
 
 	game._unhandled_input(key(KEY_1))
 	check("默认数字键选卡", game.hud.card_selected == 0)

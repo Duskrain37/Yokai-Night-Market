@@ -1,6 +1,7 @@
 ## Five visible chapter tabs, diegetic route tokens and a concise night dossier.
 extends Control
 const Art = preload("res://ui/market_art.gd")
+const EndlessUI = preload("res://ui/endless_ui.gd")
 
 const DAY_KEYS = ["day1", "day2", "day3", "day4", "day5", "day6", "day7", "day8"]
 const NUMERALS = ["壹", "贰", "叁", "肆", "伍"]
@@ -234,6 +235,8 @@ func _draw_nodes() -> void:
 		Ui.draw_plate(self, label_rect, Color(0.018, 0.04, 0.05, 0.83), Color(edge, 0.35), 3, 1)
 		_draw_centered_line(Ui.medium_font(), ("恶首 · 第伍夜" if i == 4 else "第%s夜" % NUMERALS[i]), label_rect.get_center().x, label_rect.position.y + 23, Ui.font_size(17), Ui.TEXT)
 		_draw_centered_line(Ui.body_font(), String(level.tag), label_rect.get_center().x, label_rect.position.y + 46, Ui.font_size(14), Ui.TEXT_DIM)
+		EndlessUI.draw_badge(self, label_rect.position + Vector2(label_rect.size.x + 2, -16),
+			EndlessUI.best_waves(game, int(level.id)), 17 if game.mobile else 14)
 		if cleared:
 			draw_circle(pos + Vector2(radius * 0.7, -radius * 0.7), 8, Ui.JADE)
 			_draw_centered_line(Ui.medium_font(), "✓", pos.x + radius * 0.7, pos.y - radius * 0.7 + 5, 12, Ui.INK)
@@ -254,12 +257,12 @@ func _caption_rects() -> Dictionary:
 		var left = point + Vector2(-206, -28)
 		var candidates = [right, left, point + Vector2(-73, 60), point + Vector2(-73, -134), right + Vector2(0, 42), left + Vector2(0, 42)]
 		for position in candidates:
-			var full = Rect2(position, Vector2(146, 74))
+			var full = Rect2(position - Vector2(0, 16), Vector2(146, 90))
 			if not Rect2(440, 198, 1112, Ui.canvas_size.y - 210).encloses(full): continue
 			if blockers.any(func(rect): return rect.intersects(full)): continue
 			var overlaps = false
 			for previous in placed.values():
-				if Rect2(previous.position, Vector2(146, 74)).grow(8).intersects(full): overlaps = true
+				if Rect2(previous.position - Vector2(0, 16), Vector2(146, 90)).grow(8).intersects(full): overlaps = true
 			if overlaps: continue
 			placed[i] = Rect2(position, Vector2(146, 56))
 			break
@@ -452,6 +455,12 @@ func _refresh_actions() -> void:
 		var level = Content.get_level(selected)
 		_enter.text = "进入鬼市深处" if selected==16 else "进入第%s夜" % NUMERALS[int(level.get("night", 0))]
 	if _special!=null:Ui.set_button_active(_special,selected==16)
+	if _special != null:
+		var count := EndlessUI.best_waves(game, Content.SPECIAL_ID)
+		var title := "鬼市深处" if game.mobile else "特殊关 · 鬼市深处"
+		_special.text = "%s\n无尽 %d 波" % [title, count] if count > 0 else title
+		if not game.mobile:
+			_special.custom_minimum_size.y = 58 if count > 0 else 42
 
 
 ## 对外：十五夜总数与直接跳到某一夜（自检与继续游戏用）

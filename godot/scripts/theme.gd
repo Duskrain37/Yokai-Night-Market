@@ -143,9 +143,24 @@ static func plaque_style(primary: bool = false, hover: bool = false) -> StyleBox
 	return box
 
 
+const MAX_PAINTED_PLATES := 256
+static var _painted_plates: Dictionary = {}
+static var _cache_painted_plates := not OS.has_feature("mobile")
+
 static func draw_plate(canvas: CanvasItem, rect: Rect2, base: Color, rim: Color,
 		radius: int = 14, border_width: int = 2) -> void:
-	canvas.draw_style_box(flat(base, rim, radius, border_width), rect)
+	if not _cache_painted_plates:
+		canvas.draw_style_box(flat(base, rim, radius, border_width), rect)
+		return
+	var key := [base, rim, radius, border_width]
+	var box: StyleBoxFlat = _painted_plates.get(key)
+	if box == null:
+		box = flat(base, rim, radius, border_width)
+		# Flash and fade colors can vary, so only retain a bounded style set.
+		if _painted_plates.size() >= MAX_PAINTED_PLATES:
+			_painted_plates.clear()
+		_painted_plates[key] = box
+	canvas.draw_style_box(box, rect)
 
 
 static func draw_gauge(canvas: CanvasItem, rect: Rect2, fraction: float, lacquer: Color) -> void:

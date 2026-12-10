@@ -58,27 +58,23 @@ func run() -> void:
 	s.shore.on_batch(8);s.time=13.62;s.shore.tick()
 	expect("second current event reverses both",s.shore.speed(up)==.7 and s.shore.speed(down)==1.2)
 	s=setup(4);d=s.shore.state
-	expect("island opens at high tide",d.wet)
+	expect("island opens with the centre of the stone shelf exposed",not d.wet and not s.shore.flooded(8,2))
 	s.shore.on_batch(1)
 	expect("first island mid-wave does not change tide",d.tide_at<0)
 	s.shore.on_batch(4)
-	expect("second island mid-wave forecasts the falling tide",d.tide_at==8 and not d.tide_next)
+	expect("second island mid-wave forecasts the rising tide",d.tide_at==8 and d.tide_next)
 	s.time=8.1;s.shore.tick()
+	expect("first tide change covers the rightmost two columns",d.wet and s.shore.flooded(7,2))
+	d.tide_previous_stayed=true
+	s.shore.on_batch(7);s.time=16.2;s.shore.tick()
 	var wet_row:=0
-	var arrival: Array=s.shore.island_arrival("ghost",wet_row,5,[])
-	expect("ebb preserves the outer water approach without the old shortcut",arrival[1]==wet_row and not arrival[2] and s.shore.flooded(7,wet_row))
+	expect("ebb preserves the outer water approach without the old shortcut",wet_row in s.shore.arrival_water_rows() and s.shore.flooded(7,wet_row))
 	foe=s.spawn_zombie("ghost",wet_row,{"shore_short":true})
 	expect("old saved shortcut flags can no longer accelerate land guests",s.shore.speed(foe)==1.0)
 	foe.pos.x=Geo.BOARD_X+Geo.CELL_W*6
 	expect("shore speed is normal after rejoining",s.shore.speed(foe)==1)
-	s.shore.on_batch(3);s.time=13.2;s.shore.tick()
-	foe.pos.x=Geo.BOARD_X+Geo.CELL_W*7.5
-	expect("fog lasts 25 seconds, and obscures the covered shore",is_equal_approx(float(d.fog_until)-float(d.fog_at),25) and s.shore.fogged(foe))
-	expect("true sight bypasses the fog",not s.shore.evade(foe,"homing",true))
-	var hits := 0
-	for i in 700:
-		if s.shore.evade(foe,"pea",false):hits+=1
-	expect("shot evasion is approximately half",hits>280 and hits<420)
+	s.shore.on_batch(9);s.time=21.3;s.shore.tick()
+	expect("island batches do not create fog state", not d.keys().any(func(key): return String(key).begins_with("fog_")))
 	s=setup(5);d=s.shore.state
 	expect("five non-plantable bridges span the old pits",d.bridges.size()==5 and not s.can_place_at("wall",6,0).ok)
 	expect("gate can be lowered and can't be used twice",s.shore.click(Vector2i(8,1)) and d.gate_ready==30 and d.gate_until==5)

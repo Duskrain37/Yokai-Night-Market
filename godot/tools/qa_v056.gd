@@ -9,11 +9,17 @@ func same(a,b) -> bool:
 func _init():run.call_deferred()
 func run():
 	var old=JSON.parse_string(FileAccess.get_file_as_string("res://tools/fixtures/v055-balance.json"))
+	if not old is Dictionary or not old.has_all(["plants", "trees", "effects", "zombies", "days", "recommendations"]):
+		printerr("FAIL 无法读取 v0.5.5 平衡基线")
+		quit(1)
+		return
 	var rewritten={"shooter":[0,2],"lion":[1,2],"torch":[0,1,2],"judge":[0,1,2],"year-banyan":[1],"soul-casket":[1]}
 	var roles={"cash-pod":"产能","shooter":"射弹","censer":"群攻","umbrella":"近战","cat":"追魂","shell":"防御","lobber":"抛弹","torch":"辅助","star":"射弹","needle":"射弹","judge":"辅助","lily":"辅助","firework":"抛弹","dragon":"群攻","sky-kite":"抛弹","ember-cicada":"追魂","herb-gourd":"辅助","reed-chime":"群攻","soul-casket":"辅助"}
-	var approved=["year-banyan","dragon","sky-kite","star","soul-casket","reed-chime","censer"]
-	for type in Content.PLANT_ORDER:
-		if type in ["sky-mortar","root-palanquin","watch-bloom","vow-toad"]: continue # New/reworked rules are independently covered by qa_v070_plants.
+	check("v0.5.5 基线草木全部保留在选卡池", old.plants.keys().all(func(id): return Content.PLANTS.has(id) and id in Content.PLANT_ORDER))
+	for type in old.plants:
+		# 镇霄炮的后续重做由 v0.6.1 专项覆盖。只比较冻结基线中的草木。
+		if type == "sky-mortar" or not Content.PLANTS.has(type):
+			continue
 		var now=Content.PLANTS[type].duplicate(true);var before=old.plants[type].duplicate(true)
 		match type:
 			"year-banyan":before.cost=125
@@ -25,13 +31,18 @@ func run():
 		check(type+"本体仅改变获批数字与类型",same(now,before))
 		var paths=Upgrades.paths_for(type);var previous=old.trees.get(type,[])
 		check(type+"进化路数保持",paths.size()==previous.size())
-		for i in paths.size():
+		for i in mini(paths.size(), previous.size()):
 			if i in rewritten.get(type,[]):continue # 数值与实际机制由qa_v061逐项覆盖
 			var a=paths[i].duplicate(true);var b=previous[i].duplicate(true)
-			for tier in 3:
-				a.tiers[tier].desc=b.tiers[tier].desc # 最新待办授权全部文案审校；费用与其他字段仍逐项检查。
-				a.tiers[tier].desc=String(a.tiers[tier].desc).replace("3×3范围","周围九格")
-				b.tiers[tier].desc=String(b.tiers[tier].desc).replace("3×3范围","周围九格")
+			if type == "umbrella" and i == 1:
+				# 终极进化复用「愿力」一词，原路线仅改显示名。
+				b.name = "伞盾"
+				b.tiers[2].name = "满盾"
+			# 说明文案可审校。费用、名称和其他机制字段仍逐项比较。
+			for tier in a.tiers:
+				tier.erase("desc")
+			for tier in b.tiers:
+				tier.erase("desc")
 			check(type+"路线%d费用与机制保持"%i,same(a,b))
 		var effects=Upgrades.EFFECTS.get(type,{}).duplicate(true);var prev=old.effects.get(type,{}).duplicate(true)
 		if type in ["star","censer"]:
@@ -39,7 +50,11 @@ func run():
 		elif type in ["reed-chime","soul-casket"]:prev=effects
 		if type not in ["shooter","lion","torch","judge","soul-casket","wish-till","ember-cicada","herb-gourd"]:
 			check(type+"效果表无越权变更",same(effects,prev))
-	check("原恶客、前五周地形与原推荐基表保持",Content.ZOMBIES.keys().all(func(id):return id in ["incense-thief","sky-ferry"] or same(Content.ZOMBIES[id],old.zombies[id])) and same(Content.DAYS.slice(0,5),old.days) and same(Content.LOADOUT_TIPS,old.recommendations))
+	# 后续新增客种以及孤灯屿潮汐仍由地图专项覆盖。冻结客种必须逐个保留。
+	check("v0.5.5 基线恶客保持", old.zombies.keys().all(func(id):
+		return Content.ZOMBIES.has(id) and same(Content.ZOMBIES[id], old.zombies[id])))
+	check("前五周地图基表与原推荐保持", same(Content.DAYS.slice(0, old.days.size()), old.days)
+		and same(Content.LOADOUT_TIPS, old.recommendations))
 	var s=Sim.new();s.setup(Content.get_level(1),Content.PLANT_ORDER.duplicate(),"easy",560)
 	var reed=s.place_free("reed-chime",2,2);reed.timer=10
 	for offset in [60,100,140]:

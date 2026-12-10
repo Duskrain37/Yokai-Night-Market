@@ -63,8 +63,12 @@ func _run() -> void:
 		for col in 9:
 			var expected := "water" if col in water[row] else (("bridge" if row < 2 else "pit") if col in pits[row] else "land")
 			check("冥判窟表格格位 %d,%d" % [row, col], cave.tile_at(col, row).kind == expected)
+	var high_water := 0
+	for i in 1500:
+		high_water += int(cave.choose_spawn_row("mountain") >= 4)
+	check("冥判窟高阶恶客按陆路两倍于水路加权", absf(float(high_water) / 1500.0 - 0.20) < 0.045)
 	for i in 300:
-		check("高阶与蒲舟客遵循出生路限制", cave.choose_spawn_row("mountain") < 4 and cave.choose_spawn_row("reedboat") >= 4)
+		check("蒲舟客出生在水路", cave.choose_spawn_row("reedboat") >= 4)
 	var ghost := cave.spawn_zombie("ghost", 0, {"x": cave.cell_pos(1, 0).x})
 	cave.update_zombies(0.016)
 	check("从陆路横穿河段播放入水", ghost.water_entered and ghost.water_entry_t > 0)

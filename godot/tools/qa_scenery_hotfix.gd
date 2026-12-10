@@ -1,5 +1,9 @@
 extends SceneTree
 const Numbers=preload("res://scripts/combat_numbers.gd")
+const ShorePaint=preload("res://scripts/shore_scenery.gd")
+const ShoreRules=preload("res://scripts/shore_dynamics.gd")
+const Chapter=preload("res://scripts/chapter_dynamics.gd")
+const ChapterPaint=preload("res://scripts/chapter_scenery_view.gd")
 var checks:Array=[]
 var failures:=0
 func check(label:String,ok:bool):
@@ -57,6 +61,7 @@ func run():
 	s.time=32;s.chapter.begin_market(2)
 	check("同一盏重新报信也先自然熄灭",s.chapter.lamp_pose(2).clip=="extinguish")
 	s.time=33;check("同灯熄灭后接续报信",s.chapter.lamp_pose(2).clip=="warning")
+	_check_map_repairs()
 	var n:=Numbers.new()
 	check("伤害治疗皆无正负号",Numbers.text(140,false)=="140" and Numbers.text(140,true)=="140" and Numbers.text(.5,false)=="0.5")
 	check("伤害与字号严格递增且有上限",Numbers.point_size(10,23,false)<Numbers.point_size(140,23,false) and Numbers.point_size(140,23,false)<Numbers.point_size(1000,23,false) and Numbers.point_size(999999,30,false)<=62)
@@ -79,3 +84,45 @@ func run():
 		for clip in actor.clips:check(key+"/"+clip+"独立32帧",actor.clips[clip].size()==32)
 	var out:=FileAccess.open("res://qa/v070-scenery-mechanics.json",FileAccess.WRITE);out.store_string(JSON.stringify({"total":checks.size(),"failures":failures,"checks":checks},"  "))
 	print("SCENERY TOTAL ",checks.size()," FAILURES ",failures);quit(0 if failures==0 else 1)
+
+
+func _check_map_repairs() -> void:
+	Geo.set_stage("day5")
+	var cavern := fresh(5)
+	var gate_x := ShoreRules.CAVE_GATE_X
+	var guest := cavern.spawn_zombie("ghost", 1, {"x": gate_x + 25.0})
+	cavern.shore.state.gate_row = 1
+	cavern.shore.state.gate_start = 10.0
+	cavern.shore.state.gate_until = 15.0
+	cavern.time = 10.4
+	check("冥判窟石闸绘制与阻拦共用同一落点", cavern.shore.stop_position(guest, gate_x-12.0) == gate_x)
+	check("石闸降到实位并于解闸后抬起",
+		is_zero_approx(ShorePaint.cave_gate_lowering(10.0,10.0,15.0))
+		and is_equal_approx(ShorePaint.cave_gate_lowering(10.4,10.0,15.0),1.0)
+		and is_zero_approx(ShorePaint.cave_gate_lowering(15.5,10.0,15.0)))
+	check("石闸和木桥末帧钳制", ShorePaint.local_prop_frame(1.0)==31 and ShorePaint.local_prop_frame(1.5)==31)
+	var frames := {"cave-gate-motion":Vector2i(208,320), "cave-gate-impact":Vector2i(256,128),
+		"cave-bridge-break":Vector2i(208,152), "cave-bridge-repair":Vector2i(208,152)}
+	for prop in frames:
+		var size: Vector2i = frames[prop]
+		var image := Image.load_from_file(ProjectSettings.globalize_path("res://assets/scenery/shore/%s.webp" % prop))
+		var unique: Dictionary = {}
+		if image != null and image.get_size() == size * Vector2i(8,4):
+			for frame in 32:
+				var corner := Vector2i(frame%8, floori(frame/8.0))*size
+				unique[hash(image.get_region(Rect2i(corner,size)).get_data())] = true
+		check("%s含32幅独立道具帧" % prop, unique.size()==32)
+
+	var painter := ChapterPaint.new()
+	Geo.set_stage("day7")
+	for row in 6:
+		for col: float in [ChapterPaint.THEATRE_WEST, ChapterPaint.THEATRE_EAST]:
+			var endpoint := Vector2(Geo.BOARD_X + col*Geo.CELL_W, Geo.row_y(row,6))
+			check("戏台开口位于行%d与边界%d的实投影" % [row+1,col+1],
+				painter.theatre_door(col,row).is_equal_approx(Geo.to_screen(endpoint,6)))
+	Geo.set_stage("day8")
+	for pair in 3:
+		var lamp := painter.market_lamp_foot(pair)
+		var between := (painter.point(9.50,pair*2+.5)+painter.point(9.50,pair*2+1.5))*.5
+		check("第%d盏灯锚在对应两行中间" % (pair+1),lamp.is_equal_approx(between))
+	check("市灯点灭都采到第32帧并钳制",Chapter.lamp_transition_key(.98)==3.875 and Chapter.lamp_transition_key(1.5)==3.875)

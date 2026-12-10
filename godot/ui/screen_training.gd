@@ -8,6 +8,10 @@ func _ready() -> void:
 	_build()
 	Art.enter(self)
 
+func _start_lesson(lesson: int) -> void:
+	game.start_tutorial(lesson)
+
+
 func _start_training_day(day: int) -> void:
 	game.prep = {"training_day": day}
 	game.show_prep(Content.level_id_for(day), true, day)
@@ -31,29 +35,44 @@ func _build() -> void:
 	var box = Ui.vbox(12)
 	tutorial.add_child(box)
 	box.add_child(Ui.title("初来夜市", 34))
-	box.add_child(Ui.label("新手教程 · 跟着提示学会第一夜", 17, Ui.TEXT_DIM))
-	var scene = Control.new()
-	scene.custom_minimum_size = Vector2(450, 146)
-	scene.draw.connect(func():
-		for i in 3:
-			Ui.draw_plant_icon(scene, ["lantern", "shooter", "wall"][i], Rect2(16 + i * 145, 5, 125, 136)))
-	box.add_child(scene)
+	var note2 = Ui.label("三课可以分开学，想补哪一课都行。", 17, Ui.TEXT_DIM)
+	note2.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note2.custom_minimum_size.x = 450
+	box.add_child(note2)
 	box.add_child(Ui.hline(Color(Ui.GOLD_DIM, 0.5)))
-	var steps = ["收下香火，请草木出摊", "给签筒升一阶，看它打退恶客", "请石磨守住一条街，正式开张"]
-	for i in steps.size():
-		var text = Ui.label("%02d  %s" % [i + 1, steps[i]], 18)
-		text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		text.custom_minimum_size.x = 450
-		box.add_child(text)
+	var done: Array = game.progress.get("tutorial_lessons", [])
+	var lessons = [
+		[1, "摆摊守夜", "收香火、请签筒、升阶、请石磨，最后放一只恶客进来试试。", "约 3 分钟"],
+		[2, "草木的脾气", "抛弹、群攻、近战、灰烬、辅助，五种草木各摆一株，看它们怎么出手。", "约 4 分钟"],
+		[3, "摊外的功夫", "图鉴、作弊菜单、倍速、难度，四件事各试一遍。", "约 3 分钟"],
+	]
+	for item in lessons:
+		var card = Ui.panel(0.55)
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		box.add_child(card)
+		var row = Ui.hbox(10)
+		card.add_child(row)
+		var text = Ui.vbox(2)
+		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(text)
+		var learned := int(item[0]) in done
+		text.add_child(Ui.strong("第 %d 课 · %s%s" % [item[0], item[1], "（已学）" if learned else ""],
+			20, Ui.GOLD_BRIGHT if learned else Ui.GOLD))
+		var desc = Ui.label(String(item[2]), 15, Ui.TEXT)
+		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		desc.custom_minimum_size.x = 320
+		text.add_child(desc)
+		text.add_child(Ui.label(String(item[3]), 14, Ui.TEXT_DIM))
+		var go = Ui.button("开始这一课", 16, 118, 40, true)
+		go.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		go.pressed.connect(_start_lesson.bind(int(item[0])))
+		row.add_child(go)
 	var space = Control.new()
 	space.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	box.add_child(space)
-	var hint = Ui.label("约三分钟。可随时暂停，也可以放慢战斗速度。", 15, Ui.TEXT_DIM)
+	var hint = Ui.label("跳过某一课也没关系，随时可以回来补。", 15, Ui.TEXT_DIM)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(hint)
-	var start = Ui.button("开始教程", 23, 0, 60, true)
-	start.pressed.connect(func(): game.loadout = ["shooter"]; game.start_battle(0, ["shooter"], "tutorial"))
-	box.add_child(start)
 	var sandbox = Ui.panel()
 	sandbox.position = Vector2(588, 226)
 	sandbox.size = Vector2(964, 628)

@@ -51,7 +51,8 @@ func check_sedan() -> void:
 	check("载客与空轿按各50%抽取", absi(loaded - 200) < 37)
 	for has_bride in [false, true]:
 		var wagon = sim.spawn_zombie("sedan", 1, {"sedan_bride": has_bride, "x": 900.0})
-		check("轿子只能走陆路", wagon.row not in [1, 3])
+		sim._update_water_pose(wagon, .016)
+		check("空轿与载客轿均可沿暗河水路行进", wagon.row == 1 and wagon.water_entered)
 		sim.damage_zombie(wagon, wagon.armor, true, false, "shooter")
 		check("轿壳碎裂后只留下乘客和轿夫",
 			not wagon.alive() and sim.pending_spawns.size() == (3 if has_bride else 2))
@@ -143,6 +144,9 @@ func run() -> void:
 	check("所有原画角色都已烘焙32帧动作", catalog.size() == motion.size())
 	for actor in catalog:
 		check_actor(motion, actor, catalog[actor]["clips"].keys(), 32)
+	var water := preload("res://scripts/actor_frames.gd").water_catalog()
+	for actor in water:
+		check_actor(water, actor, ["swim", "swim_bite"], 32)
 	check_sedan()
 	check_projectiles()
 	var out := FileAccess.open("res://qa/animation-tests.json", FileAccess.WRITE)

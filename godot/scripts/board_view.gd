@@ -24,12 +24,29 @@ var mower_art: Dictionary = {}
 var obstacle_art: Dictionary = {}
 var _scenery = preload("res://scripts/chapter_scenery_view.gd").new()
 var _shore = preload("res://scripts/shore_scenery.gd").new()
-var _shore_fog: ColorRect
-var _shore_mask: ImageTexture
-var _fog_plants: Array = []
-var _fog_view_time := -1.0
+var _ambient = preload("res://scripts/map_ambient_view.gd").new()
+var _lantern_lights = preload("res://scripts/lantern_realm_view.gd").new()
 var _cloud_platform: Texture2D
+var _cloud_platform_fringe: Texture2D
 var _cloud_deck_meshes: Dictionary = {}
+var _sky_background_mesh: ArrayMesh
+var _sky_background_key: Array = []
+var _stage_mesh: ArrayMesh
+var _lamp_pool_mesh: ArrayMesh
+var _stage_geometry_size := Vector2.ZERO
+var _retain_stage := not OS.has_feature("android") and not "--mobile" in OS.get_cmdline_user_args() \
+	and not "--qa-unbatched-stage" in OS.get_cmdline_user_args()
+## Permanent terrace lip traced on the day-six painting at its 1600×900 fitting size.
+const SKY_TERRACE_LIP = [
+	Vector2(982, 169), Vector2(987, 188), Vector2(985, 205), Vector2(1014, 226),
+	Vector2(1028, 248), Vector2(1016, 270), Vector2(995, 292), Vector2(989, 314),
+	Vector2(998, 336), Vector2(1027, 358), Vector2(1028, 379), Vector2(1033, 401),
+	Vector2(1012, 423), Vector2(995, 445), Vector2(986, 467), Vector2(999, 489),
+	Vector2(1004, 510), Vector2(1046, 532), Vector2(1038, 554), Vector2(1024, 576),
+	Vector2(1000, 598), Vector2(984, 620), Vector2(979, 642), Vector2(981, 664),
+	Vector2(948, 686), Vector2(953, 708), Vector2(968, 730), Vector2(981, 754),
+	Vector2(973, 788),
+]
 
 
 func _ready() -> void:
@@ -46,9 +63,13 @@ func _ready() -> void:
 
 func set_map(key: String) -> void:
 	map_key = key
+	_stage_mesh = null
 	# 切底图同时切舞台：每天的台面在画里的位置不一样
 	Geo.set_stage(key)
 	_shore.warm(key)
+	if key == "day6" and _cloud_platform_fringe == null:
+		_cloud_platform_fringe = load("res://assets/scenery/cloud-platform-fringe.webp")
+	_ambient.warm(key)
 	if not _textures.has(key):
 		var path := "res://assets/bg/map-%s.png" % key
 		if not ResourceLoader.exists(path):
@@ -61,60 +82,8 @@ func set_map(key: String) -> void:
 
 
 func _process(delta: float) -> void:
-	if sim != null and sim.visual_hold:
-		return
 	_time += delta
-	_tick_shore_fog()
 	queue_redraw()
-
-
-func _tick_shore_fog() -> void:
-	if sim == null or map_key != "day4" or not sim.shore.enabled():
-		if _shore_fog != null: _shore_fog.hide()
-		return
-	if is_equal_approx(_fog_view_time, sim.time): return
-	_fog_view_time = sim.time
-	var d: Dictionary = sim.shore.state
-	var age: float = sim.time - float(d.fog_at)
-	var remain: float = float(d.fog_until) - sim.time
-	var strength := smoothstep(0.0,1.5,age) * smoothstep(0.0,1.5,remain)
-	var old_strength := (1.0-smoothstep(0.0,1.5,age))*smoothstep(0.0,.75,float(d.fog_old_until)-sim.time)
-	if maxf(strength,old_strength)<=0:
-		if _shore_fog != null: _shore_fog.hide()
-		return
-	if _shore_fog == null:
-		_shore_fog = ColorRect.new()
-		_shore_fog.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var mat := ShaderMaterial.new()
-		mat.shader = load("res://scripts/island_fog.gdshader")
-		mat.set_shader_parameter("brush",load("res://assets/scenery/cloud-veil.png"))
-		_shore_fog.material = mat
-		add_child(_shore_fog)
-	if _shore_fog.size != Geo.canvas_size: _shore_fog.size = Geo.canvas_size
-	var mat: ShaderMaterial = _shore_fog.material
-	var living: Array = []
-	for p in sim.plants:
-		if not p.dead and p.col >= 3: living.append(Vector2i(p.col,p.row))
-	if _shore_mask == null or living != _fog_plants:
-		_fog_plants = living
-		var img := Image.create_empty(96,54,false,Image.FORMAT_RGBA8)
-		for c in living:
-			var center := Geo.screen_cell_center(c.x,c.y,sim.rows)/Geo.canvas_size*Vector2(96,54)
-			for y in range(maxi(0,floori(center.y-10)),mini(54,ceili(center.y+10))):
-				for x in range(maxi(0,floori(center.x-13)),mini(96,ceili(center.x+13))):
-					var r := ((Vector2(x,y)-center)/Vector2(10.6,9.1)).length()
-					var a := maxf(img.get_pixel(x,y).a,1.0-smoothstep(.81,1.17,r))
-					img.set_pixel(x,y,Color(1,1,1,a))
-		if _shore_mask == null:
-			_shore_mask = ImageTexture.create_from_image(img)
-			mat.set_shader_parameter("clearance",_shore_mask)
-		else: _shore_mask.update(img)
-	mat.set_shader_parameter("now", sim.time)
-	mat.set_shader_parameter("edge",_p(float(d.fog_col)/Geo.COLS,.5).x/Geo.canvas_size.x)
-	mat.set_shader_parameter("previous_edge",_p(float(d.fog_old_col)/Geo.COLS,.5).x/Geo.canvas_size.x)
-	mat.set_shader_parameter("current_mass",strength)
-	mat.set_shader_parameter("previous_mass",old_strength)
-	_shore_fog.show()
 
 
 func _draw() -> void:
@@ -125,14 +94,28 @@ func _draw() -> void:
 	_draw_tiles()
 	_draw_chapter_terrain()
 	_shore.draw(self,sim)
+	_lantern_lights.draw(self, sim)
 	_draw_craters()
 	if show_grid:
 		_draw_grid()
 	else:
 		_draw_row_lines()
 	_draw_hover()
+	_draw_tutorial_placement()
 	_draw_range_hint()
 	_draw_mowers()
+
+
+func _draw_tutorial_placement() -> void:
+	if sim.tutorial == null:
+		return
+	var cell := sim.tutorial_planting_cell()
+	if cell.x < 0:
+		return
+	var boundary := _cell_quad(cell.x, cell.y)
+	draw_colored_polygon(boundary, Color(1.0, 0.72, 0.32, 0.17))
+	boundary.append(boundary[0])
+	draw_polyline(boundary, Color(1.0, 0.84, 0.5, 0.92), 3.0, true)
 
 
 # ── 投影小工具 ──────────────────────────────────────────────────────────────
@@ -163,36 +146,121 @@ func _cell_quad(col: int, row: int) -> PackedVector2Array:
 
 # ── 背景 ────────────────────────────────────────────────────────────────────
 func _draw_background() -> void:
-	var texture: Texture2D = _textures.get(map_key)
-	if texture != null: draw_texture_rect(texture, Rect2(Vector2.ZERO, Geo.canvas_size), false)
-	else: draw_rect(Rect2(Vector2.ZERO, Geo.canvas_size), Ui.INK)
-	_shore.background(self,sim)
+	if not _shore.background(self, sim):
+		var texture: Texture2D = _textures.get(map_key)
+		if texture != null and map_key == "day6":
+			draw_mesh(_sky_terrace_background(), texture)
+		elif texture != null: draw_texture_rect(texture, Rect2(Vector2.ZERO, Geo.canvas_size), false)
+		else: draw_rect(Rect2(Vector2.ZERO, Geo.canvas_size), Ui.INK)
+	_ambient.draw(self, sim, _time)
 	draw_rect(Rect2(Vector2.ZERO, Geo.canvas_size), Color(0.02, 0.05, 0.07, dim))
+
+func _sky_terrace_background() -> ArrayMesh:
+	var key := [Geo.canvas_size, Geo.STAGE_CX, Geo.STAGE_FAR_Y, Geo.STAGE_NEAR_Y]
+	if _sky_background_key == key and _sky_background_mesh != null:
+		return _sky_background_mesh
+	var vertices := PackedVector3Array()
+	var uv := PackedVector2Array()
+	var indices := PackedInt32Array()
+	var profile := [Vector2(SKY_TERRACE_LIP[0].x, 0.0)]
+	profile.append_array(SKY_TERRACE_LIP)
+	profile.append(Vector2(SKY_TERRACE_LIP[-1].x, Geo.VIEW.y))
+	const POINTS_PER_ROW := 5
+	for lip: Vector2 in profile:
+		var texel := lip / Geo.VIEW
+		var reference_x := _p(6.0 / Geo.COLS, inverse_lerp(205.0, 730.0, lip.y)).x / Geo.canvas_size.x
+		var strength := smoothstep(169, 205, lip.y) * (1.0 - smoothstep(730, 788, lip.y))
+		var edge_x := lerpf(texel.x, reference_x - .003, strength)
+		var left := minf(.534, edge_x - .042)
+		var right := maxf(.741, edge_x + .042)
+		var painted := [0.0, left, texel.x, right, 1.0]
+		var projected := [0.0, left, edge_x, right, 1.0]
+		for column in POINTS_PER_ROW:
+			vertices.append(Vector3(projected[column] * Geo.canvas_size.x, texel.y * Geo.canvas_size.y, 0))
+			uv.append(Vector2(painted[column], texel.y))
+	for row in profile.size() - 1:
+		for column in POINTS_PER_ROW - 1:
+			var a := row * POINTS_PER_ROW + column
+			indices.append_array([a, a + 1, a + POINTS_PER_ROW + 1, a, a + POINTS_PER_ROW + 1, a + POINTS_PER_ROW])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_TEX_UV] = uv
+	arrays[Mesh.ARRAY_INDEX] = indices
+	_sky_background_mesh = ArrayMesh.new()
+	_sky_background_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_sky_background_key = key
+	return _sky_background_mesh
 
 
 func _draw_stage() -> void:
 	# 不再画台面的黑边、护栏和台唇：关掉描格子时，草木与恶客就是直接在背景图里打。
 	# 只保留一层几乎看不见的暖光与轻压暗，让单位有"落地"的感觉。
-	var bands := 14
-	for i in bands:
-		var t0 := float(i) / bands
-		var t1 := float(i + 1) / bands
+	var tint := Color(0.06, 0.10, 0.12, 0.012)
+	if map_key == "day2":
+		tint = Color(0.10, 0.08, 0.06, 0.016)
+	elif map_key == "day3":
+		tint = Color(0.04, 0.10, 0.10, 0.014)
+	var pool := _p(0.5, 0.66)
+	var warm_light := Color(1.0, 0.72, 0.36, 0.014)
+	if _retain_stage:
+		if _stage_mesh == null or _stage_geometry_size != Geo.canvas_size:
+			_rebuild_stage_mesh()
+		draw_mesh(_stage_mesh, null, Transform2D.IDENTITY, tint)
+		draw_mesh(_lamp_pool_mesh, null, Transform2D(0.0, pool), warm_light)
+		return
+	const BANDS := 14
+	for i in BANDS:
+		var t0 := float(i) / BANDS
+		var t1 := float(i + 1) / BANDS
 		var quad := PackedVector2Array([
 			_p(0.0, t0), _p(1.0, t0), _p(1.0, t1), _p(0.0, t1),
 		])
-		var tint := Color(0.06, 0.10, 0.12, 0.012)
-		if map_key == "day2":
-			tint = Color(0.10, 0.08, 0.06, 0.016)
-		elif map_key == "day3":
-			tint = Color(0.04, 0.10, 0.10, 0.014)
 		draw_colored_polygon(quad, tint)
 	# 灯下的一滩暖光：靠中前，像摊前的灯笼照下来
-	var pool := _p(0.5, 0.66)
 	for i in 4:
 		var k := 1.0 - i * 0.22
 		draw_set_transform(pool, 0.0, Vector2(1.0, 0.45))
-		draw_circle(Vector2.ZERO, 340.0 * k, Color(1.0, 0.72, 0.36, 0.014))
+		draw_circle(Vector2.ZERO, 340.0 * k, warm_light)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func _rebuild_stage_mesh() -> void:
+	const BANDS := 14
+	const SEGMENTS := 64
+	var stage := PackedVector2Array()
+	var stage_indices := PackedInt32Array()
+	for i in BANDS + 1:
+		var depth := float(i) / BANDS
+		stage.append(_p(0.0, depth))
+		stage.append(_p(1.0, depth))
+		if i < BANDS:
+			var k := i * 2
+			stage_indices.append_array([k, k + 1, k + 3, k, k + 3, k + 2])
+	_stage_mesh = _geometry_mesh(stage, stage_indices)
+	_stage_geometry_size = Geo.canvas_size
+	if _lamp_pool_mesh != null:
+		return
+	var light := PackedVector2Array()
+	var light_indices := PackedInt32Array()
+	for ring in 4:
+		var anchor := light.size()
+		var radius := 340.0 * (1.0 - ring * 0.22)
+		light.append(Vector2.ZERO)
+		for corner in SEGMENTS:
+			light.append(Vector2.from_angle(corner * TAU / SEGMENTS) * radius * Vector2(1.0, 0.45))
+			light_indices.append_array([anchor, anchor + corner + 1, anchor + (corner + 1) % SEGMENTS + 1])
+	_lamp_pool_mesh = _geometry_mesh(light, light_indices)
+
+
+static func _geometry_mesh(vertices: PackedVector2Array, indices: PackedInt32Array) -> ArrayMesh:
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
 
 
 func _draw_grid() -> void:
@@ -255,6 +323,8 @@ func _draw_water(quad: PackedVector2Array, kind: String) -> void:
 	var tint := Color(0.07, 0.20, 0.24, 0.10) if kind == "river" \
 		else Color(0.08, 0.18, 0.16, 0.12)
 	draw_colored_polygon(quad, tint)
+	if map_key == "day3":
+		return
 	for i in 2:
 		var k := 0.32 + i * 0.34
 		var y := quad[0].y + (quad[3].y - quad[0].y) * k
@@ -450,21 +520,35 @@ func _draw_craters() -> void:
 func _draw_chapter_terrain() -> void:
 	if map_key == "day6":
 		var state: Dictionary = sim.chapter.lift_state(sim.time)
-		var order: Array = [1,0] if float(state.a) > float(state.b) else [0,1]
-		for group in order:
+		# A occupies the far three rows, B the near three. Lift height does not change their depth order.
+		for group in [0, 1]:
 			var elevation: float = state.a if group == 0 else state.b
 			var start: Vector2 = sim.chapter.platform_start(group,sim.time)
 			var drop := (1.0-elevation)*38.0
 			if _cloud_platform != null:
-				# Remove perspective already painted into the source before projecting
-				# through Geo. The near deck's hanging fringe must extend past row six;
-				# the ordinary board helper clamps there and would squash its third row.
+				# Project the painted top as four columns and three rows. The chains hang from its front face.
 				var tint := Color(.70+.30*elevation,.80+.20*elevation,.94+.06*elevation,.50+.50*elevation)
-				draw_mesh(_cloud_deck_mesh(group,start,drop),_cloud_platform,Transform2D.IDENTITY,tint)
+				if _retain_stage:
+					var mesh := _cloud_deck_mesh(group, Vector2(0.0, start.y), 0.0)
+					draw_mesh(mesh, _cloud_platform, _cloud_deck_transform(start.x, drop), tint)
+				else:
+					draw_mesh(_cloud_deck_mesh(group, start, drop), _cloud_platform, Transform2D.IDENTITY, tint)
+				if _cloud_platform_fringe != null:
+					_draw_cloud_fringe(group, start, drop, tint)
 			if state.warning or state.moving:
 				_scenery.cloud_signal(self,sim,state,group,start,drop)
 	elif map_key == "day7": _draw_alley_lights()
 	elif map_key == "day8": _draw_market_lights()
+
+
+static func _cloud_deck_transform(column: float, drop: float) -> Transform2D:
+	# A sideways step is wider at the near edge. The projection changes width
+	# linearly with screen Y, so one shear and offset move the whole mesh exactly.
+	var lateral: float = column * 2.0 / Geo.COLS
+	var shear: float = lateral * (Geo.STAGE_NEAR_HALF_W - Geo.STAGE_FAR_HALF_W) \
+		/ (Geo.STAGE_NEAR_Y - Geo.STAGE_FAR_Y)
+	var translation := Vector2(lateral * Geo.STAGE_FAR_HALF_W - shear * Geo.STAGE_FAR_Y, drop)
+	return Transform2D(Vector2.RIGHT, Vector2(shear, 1.0), translation)
 
 
 func _cloud_deck_mesh(group: int,start: Vector2,drop: float) -> ArrayMesh:
@@ -474,24 +558,26 @@ func _cloud_deck_mesh(group: int,start: Vector2,drop: float) -> ArrayMesh:
 	var vertices := PackedVector3Array()
 	var uv := PackedVector2Array()
 	var indices := PackedInt32Array()
-	const N := 12
-	for y in N+1:
-		var sy := y/float(N)
-		var v := (sy-.065)/.600
-		var left := lerpf(.065,.030,v)
-		var right := lerpf(.940,.970,v)
-		for x in N+1:
-			var sx := x/float(N)
+	const X_SEGMENTS := 12
+	const TOP_SEGMENTS := 12
+	const FRONT_EDGE_UV := .665
+	for y in TOP_SEGMENTS + 1:
+		var sy := FRONT_EDGE_UV * y / TOP_SEGMENTS
+		var v := minf(1.0, (sy - .065) / .600)
+		var left := lerpf(.065, .030, v)
+		var right := lerpf(.940, .970, v)
+		for x in X_SEGMENTS + 1:
+			var sx := x / float(X_SEGMENTS)
 			var u := (sx-left)/(right-left)
 			var world_u := (start.x+u*4.0)/9.0
 			var world_t := (start.y+v*3.0)/6.0
 			var half := lerpf(Geo.STAGE_FAR_HALF_W,Geo.STAGE_NEAR_HALF_W,world_t)
 			vertices.append(Vector3(Geo.STAGE_CX+(world_u*2-1)*half,lerpf(Geo.STAGE_FAR_Y,Geo.STAGE_NEAR_Y,world_t)+drop,0))
 			uv.append(Vector2(sx,sy))
-	for y in N:
-		for x in N:
-			var a := y*(N+1)+x
-			indices.append_array(PackedInt32Array([a,a+1,a+N+2,a,a+N+2,a+N+1]))
+	for y in TOP_SEGMENTS:
+		for x in X_SEGMENTS:
+			var a := y*(X_SEGMENTS+1)+x
+			indices.append_array(PackedInt32Array([a,a+1,a+X_SEGMENTS+2,a,a+X_SEGMENTS+2,a+X_SEGMENTS+1]))
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX]=vertices;arrays[Mesh.ARRAY_TEX_UV]=uv;arrays[Mesh.ARRAY_INDEX]=indices
@@ -499,6 +585,17 @@ func _cloud_deck_mesh(group: int,start: Vector2,drop: float) -> ArrayMesh:
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 	_cloud_deck_meshes[group]={"key":key,"mesh":mesh}
 	return mesh
+
+
+func _draw_cloud_fringe(group: int, start: Vector2, drop: float, tint: Color) -> void:
+	var tick := 0 if MarketArt.reduced_motion else posmod(floori(sim.time * 6.0) + group * 10, 32)
+	var seam := (start.y + 3.0) / 6.0
+	var left := _p((start.x - .030 / .940 * 4.0) / 9.0, seam) + Vector2(0.0, drop - .2)
+	var right := _p((start.x + .970 / .940 * 4.0) / 9.0, seam) + Vector2(0.0, drop - .2)
+	var height := 76.0 * Geo.depth_scale(seam)
+	var frame_size := _cloud_platform_fringe.get_size() / Vector2(8, 4)
+	var source := Rect2(Vector2(tick % 8, floori(tick / 8.0)) * frame_size, frame_size)
+	draw_texture_rect_region(_cloud_platform_fringe, Rect2(left, Vector2(right.x - left.x, height)), source, tint)
 
 
 func _draw_alley_lights() -> void:

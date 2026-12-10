@@ -5,6 +5,8 @@
 ## 书页里的数值仍全部来自数据表（底细=基础值，本事=按升阶表推导）。
 extends Control
 const Art = preload("res://ui/market_art.gd")
+const Mechanics = preload("res://data/mechanics_book.gd")
+const MechanicsView = preload("res://ui/mechanics_book_view.gd")
 
 const TIER_WORDS = ["一阶", "二阶", "三阶"]
 
@@ -17,6 +19,7 @@ var _tier_selection: Dictionary = {}
 var _page: VBoxContainer = null
 var _scroll: ScrollContainer = null
 var _list_box: VBoxContainer = null
+var _portrait_panel: PanelContainer = null
 var _portrait: Control = null
 var _name_label: Label = null
 var _epithet_label: Label = null
@@ -59,7 +62,7 @@ func _build_book() -> void:
 	head.add_child(Ui.title("妖怪夜市图鉴", 34, Ui.GOLD_BRIGHT))
 	var tabs := Ui.hbox(6)
 	head.add_child(tabs)
-	for pair in [["plant", "草木志"], ["zombie", "恶客录"], ["boss", "恶首录"]]:
+	for pair in [["plant", "草木志"], ["zombie", "恶客录"], ["boss", "恶首录"], ["guide", "门道考"]]:
 		var button := Ui.button(String(pair[1]), 17, 104, 38)
 		button.pressed.connect(_select_tab.bind(String(pair[0])))
 		tabs.add_child(button)
@@ -73,11 +76,6 @@ func _build_book() -> void:
 			game.show_menu()
 		else:
 			game.close_overlay())
-	var calc_label:=Ui.label("属性计算",15,Ui.TEXT_DIM)
-	head.add_child(calc_label)
-	var calc:=Ui.button("i",18,36,36)
-	calc.name="AttributeInfo";calc.tooltip_text="属性计算方式与举例"
-	calc.pressed.connect(_attribute_info);head.add_child(calc)
 	head.add_child(close)
 	outer.add_child(Ui.hline(Ui.GOLD_DIM, 1.0))
 
@@ -91,13 +89,13 @@ func _build_book() -> void:
 	left.custom_minimum_size = Vector2(344, 0)
 	body.add_child(left)
 
-	var portrait_panel := PanelContainer.new()
-	portrait_panel.add_theme_stylebox_override("panel", Art.surface("card", "normal", Vector2(8, 8)))
-	left.add_child(portrait_panel)
+	_portrait_panel = PanelContainer.new()
+	_portrait_panel.add_theme_stylebox_override("panel", Art.surface("card", "normal", Vector2(8, 8)))
+	left.add_child(_portrait_panel)
 	_portrait = Control.new()
 	_portrait.custom_minimum_size = Vector2(320, 270)
 	_portrait.draw.connect(_draw_portrait)
-	portrait_panel.add_child(_portrait)
+	_portrait_panel.add_child(_portrait)
 
 	_name_label = Ui.title("", 32, Ui.GOLD_BRIGHT)
 	left.add_child(_name_label)
@@ -161,6 +159,13 @@ func _refresh() -> void:
 	for child in _list_box.get_children():
 		_list_box.remove_child(child)
 		child.queue_free()
+	var reading_guide: bool = tab == "guide"
+	_portrait_panel.visible = not reading_guide
+	_tag_row.visible = not reading_guide
+	_epithet_label.visible = not reading_guide
+	if reading_guide:
+		_refresh_guide()
+		return
 	var entries := _entries()
 	index = clampi(index, 0, entries.size() - 1)
 	var grid := GridContainer.new()
@@ -177,6 +182,18 @@ func _refresh() -> void:
 		entry.set_meta("entry_index",original)
 		grid.add_child(entry)
 	_update_header()
+	_render_page()
+
+
+func _refresh_guide() -> void:
+	_name_label.text = "门道考"
+	_sort_picker.hide()
+	index = clampi(index, 0, Mechanics.CHAPTERS.size() - 1)
+	for i in Mechanics.CHAPTERS.size():
+		var button := Ui.button(String(Mechanics.CHAPTERS[i][0]), 20, 0, 48)
+		Ui.set_button_active(button, i == index)
+		button.pressed.connect(_select_entry.bind(i))
+		_list_box.add_child(button)
 	_render_page()
 
 
@@ -306,7 +323,9 @@ func _draw_entry_icon(canvas: Control, type: String, box: Rect2) -> void:
 func _select_tab(key: String) -> void:
 	tab = key
 	index = 0
+	if tab == "guide": game.visit_mechanics_book()
 	_refresh()
+	_scroll.scroll_vertical = 0
 
 
 func _select_entry(entry_index: int) -> void:
@@ -318,12 +337,17 @@ func _select_entry(entry_index: int) -> void:
 
 func _render_page() -> void:
 	for child in _page.get_children():
+		_page.remove_child(child)
 		child.queue_free()
 	_section_anchors.clear()
 	for key in _tabs: Ui.set_button_active(_tabs[key], key == tab)
 	for child in _bookmark_row.get_children():
 		_bookmark_row.remove_child(child)
 		child.queue_free()
+	_bookmark_row.visible = tab != "guide"
+	if tab == "guide":
+		MechanicsView.page(_page, index, false)
+		return
 	var bookmarks = ["本事", "进化", "来历"] if tab == "plant" else ["本事", "对策", "来历"]
 	for key in bookmarks:
 		var button = Ui.button(key, 16, 120, 36)
@@ -369,6 +393,8 @@ func _render_plant(type: String) -> void:
 		_page.add_child(_evolve_head())
 		for path in paths:
 			_page.add_child(_path_block(type, path))
+	if Ultimates.has_ultimate(type):
+		_page.add_child(preload("res://ui/ultimate_almanac.gd").section(type, false))
 	_page.add_child(_section("来历", "来历"))
 	_page.add_child(_paragraph(String(text["story"])))
 	var quote := Ui.label("「%s」" % String(text["quote"]), 18, Ui.GOLD_BRIGHT)
@@ -379,7 +405,7 @@ func _render_plant(type: String) -> void:
 ## 进化区标题：默认只给「白板 → 下一级」，全表收起来按需展开
 func _evolve_head() -> Control:
 	var row := Ui.hbox(10)
-	row.add_child(_section("进化 · 三路三级，开启两路，一路至三阶", "进化"))
+	row.add_child(_section("普通进化", "进化"))
 	var toggle := Ui.button("展开全表" if not _expanded else "收起全表", 15, 112, 32)
 	toggle.pressed.connect(func():
 		_expanded = not _expanded
@@ -556,10 +582,3 @@ func _sorted_indices() -> Array:
 		return int(a) < int(b) if left == right else left < right)
 	return result
 
-func _attribute_info() -> void:
-	var dialog:=AcceptDialog.new();dialog.name="AttributeCalculation";dialog.title="属性计算";Ui.style_dialog(dialog)
-	dialog.dialog_text=preload("res://data/attribute_rules.gd").explanation()
-	dialog.min_size=Vector2i(840,600);dialog.get_label().autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	dialog.get_label().add_theme_font_size_override("font_size",20)
-	dialog.get_ok_button().text="明白了";add_child(dialog);dialog.popup_centered(Vector2i(880,640))
-	dialog.confirmed.connect(dialog.queue_free);dialog.canceled.connect(dialog.queue_free)

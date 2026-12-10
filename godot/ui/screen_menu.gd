@@ -1,6 +1,7 @@
 ## Dedicated ensemble key art and a compact, accessible front-door navigation.
 extends Control
 const Art = preload("res://ui/market_art.gd")
+const EndlessUI = preload("res://ui/endless_ui.gd")
 var game = null
 
 func _ready() -> void:
@@ -48,7 +49,7 @@ func _menu_buttons() -> void:
 	primary.pressed.connect(func():
 		game.play_sfx("click")
 		if has_save: game.continue_run()
-		elif fresh: game.start_battle(0, ["shooter"], "tutorial")
+		elif fresh: game.start_tutorial(1)
 		else: game.show_levels())
 	add_child(primary)
 	var note = Ui.label(_save_line(game.save_data) if has_save else ("先跟街坊学会收香火、请草木，再守第一夜。" if fresh else "灯火已备，挑一夜出摊。"), 15, Ui.TEXT_DIM)
@@ -124,16 +125,7 @@ func _records_card() -> void:
 
 func _show_records() -> void:
 	var list = _open_save_panel("守夜手札", false)
-	list.add_child(Ui.label("已守住 %d / %d 夜" % [Array(game.progress.get("cleared", [])).size(), Content.LEVELS.size()], 21, Ui.GOLD_BRIGHT))
-	var books: Dictionary = game.records.get("by_diff", {})
-	for key in ["easy", "normal", "hard", "nightmare"]:
-		var record: Dictionary = books.get(key, {})
-		list.add_child(Ui.strong(String(game.DIFFICULTY_LABEL[key]), 20, Ui.GOLD))
-		var seconds = record.get("best_time", null)
-		var fastest = "暂无" if seconds == null else "%d:%02d" % [int(seconds) / 60, int(seconds) % 60]
-		list.add_child(Ui.label("天亮 %d 次 · 最多击退 %d 波 · 最快天亮 %s" % [int(record.get("wins", 0)), int(record.get("best_groups", int(record.get("best_wave", 0)) / Content.WAVES_PER_GROUP)), fastest], 18))
-		list.add_child(Ui.label("最多击退 %d 位恶客" % int(record.get("best_kills", 0)), 16, Ui.TEXT_DIM))
-		list.add_child(Ui.hline(Color(Ui.GOLD_DIM, 0.35)))
+	EndlessUI.records_book(list, game)
 
 func _show_slots() -> void:
 	var list := _open_save_panel("守夜存档", false)
@@ -170,6 +162,14 @@ func _show_snapshot(snapshot: Dictionary) -> void:
 	var level := Content.get_level(int(record.get("level_id", 1)))
 	var list := _open_save_panel("守夜结局", true)
 	list.add_child(Ui.strong("%s · %s · %s" % [level.day_name, level.day_sub, level.name], 22, Ui.GOLD))
+	if record.has("endless"):
+		var report: Dictionary = record.endless
+		list.add_child(Ui.title("无尽结算", 36))
+		list.add_child(Ui.strong(EndlessUI.result_heading(report), 22, Ui.JADE_LIGHT))
+		for text in EndlessUI.result_lines(report):
+			if not text.is_empty():
+				list.add_child(Ui.label(text, 18))
+		return
 	list.add_child(Ui.title("守至天亮" if bool(record.get("won", false)) else "此夜失守", 36))
 	var elapsed := int(record.get("time", 0))
 	list.add_child(Ui.label("守夜 %d 分 %02d 秒　｜　击退 %d 名恶客" % [
@@ -238,6 +238,10 @@ func _save_line(save_data: Dictionary) -> String:
 	var level_id = int(save_data.get("level_id", 1))
 	var level = Content.get_level(level_id)
 	var sim_data: Dictionary = save_data.get("sim", {})
+	if save_data.has("settled"):
+		return "%s · %s · 主关已通关，可再守无尽" % [level.day_name, level.name]
+	if bool(sim_data.get("endless_active", false)):
+		return "%s · %s · 无尽第 %d 波" % [level.day_name, level.name, maxi(1, int(sim_data.get("endless_wave", 0)))]
 	var wave = int(sim_data.get("wave_index", 0))
 	return "上次停在 %s·%s %s %s" % [level["day_name"], level["day_sub"],
 		level["name"], Content.wave_text(level, maxi(0,wave-1))]

@@ -4,6 +4,7 @@ const Geo = preload("res://scripts/geo.gd")
 var guest: Sim.Zombie
 var sim: Sim
 var unit_view
+var mobile := false
 var _last_tide := ""
 
 func _ready() -> void:
@@ -29,7 +30,7 @@ func _tide_notice() -> String:
 func _draw() -> void:
 	var tide:=_tide_notice()
 	if not tide.is_empty():
-		var plaque:=Rect2(Vector2(size.x*.5-104,size.y*.882),Vector2(208,42))
+		var plaque:=Rect2(Vector2(size.x*.5-104,size.y*(.833 if mobile else .882)),Vector2(208,42))
 		Ui.draw_plate(self,plaque,Color(.075,.135,.148,.92),Color("#9d875f"),12,1)
 		draw_string(Ui.display_font(),plaque.position+Vector2(0,29),tide,HORIZONTAL_ALIGNMENT_CENTER,plaque.size.x,22,Color("#f1d7a0"))
 	if guest==null: return
