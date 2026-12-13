@@ -11,7 +11,7 @@ func begin(owner,id: String,last_batch: int=-1,preserve_queue:=false,endless_rou
 		encounters.append(encounter)
 		encounter.begin(owner,id,last_batch,preserve_queue if index==0 else true,endless_round)
 		encounter.set_body_row(0 if index==0 else owner.rows-2)
-	owner.banner={"text":"双影压境 · "+String(encounters[0].config.name),"t":3.6,"max":3.6,"ceremony":true,"subtitle":"两位恶首，各守两行"}
+	owner.banner={"text":"双影压境 · "+String(encounters[0].config.name),"t":3.6,"max":3.6,"ceremony":true,"subtitle":"两位恶首同时现身，各占两行"}
 func alive() -> bool:
 	for encounter in encounters:
 		if encounter.alive():return true

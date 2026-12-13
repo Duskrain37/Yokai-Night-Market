@@ -2,6 +2,7 @@
 extends Control
 const Art = preload("res://ui/market_art.gd")
 const EndlessUI = preload("res://ui/endless_ui.gd")
+const HudScreen = preload("res://ui/screen_hud.gd")
 var game = null
 
 func _ready() -> void:
@@ -129,7 +130,7 @@ func _show_records() -> void:
 
 func _show_slots() -> void:
 	var list := _open_save_panel("守夜存档", false)
-	list.add_child(Ui.label("每卷单独保留一局。已结束的守夜会留下最近一份结局。", 18, Ui.TEXT_DIM))
+	list.add_child(Ui.label("每一卷可保存一场战斗，并查阅最近一次守夜的结局。", 18, Ui.TEXT_DIM))
 	for index in game.SLOT_COUNT:
 		var row := Ui.hbox(12)
 		list.add_child(row)
@@ -141,7 +142,9 @@ func _show_slots() -> void:
 		var last: Dictionary = game.run_snapshots[index]
 		var caption := "第 %d 卷%s" % [index + 1, " · 当前" if index == game.active_slot else ""]
 		details.add_child(Ui.strong(caption, 20, Ui.GOLD))
-		details.add_child(Ui.label("尚无进行中的守夜" if saved.is_empty() else _save_line(saved), 16))
+		var progress_line := Ui.label("尚无进行中的守夜" if saved.is_empty() else _save_line(saved), 17)
+		progress_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		details.add_child(progress_line)
 		var choose := Ui.button("切到此卷" if saved.is_empty() else "续守此卷", 16, 110, 44)
 		row.add_child(choose)
 		choose.pressed.connect(func():
@@ -162,21 +165,28 @@ func _show_snapshot(snapshot: Dictionary) -> void:
 	var level := Content.get_level(int(record.get("level_id", 1)))
 	var list := _open_save_panel("守夜结局", true)
 	list.add_child(Ui.strong("%s · %s · %s" % [level.day_name, level.day_sub, level.name], 22, Ui.GOLD))
-	if record.has("endless"):
+	var endless := record.has("endless")
+	var heading := "守至天亮" if bool(record.get("won", false)) else "此夜失守"
+	list.add_child(Ui.title("无尽结算" if endless else heading, 36))
+	if not game.mobile:
+		var breach := HudScreen.breach_result_text(record)
+		if not breach.is_empty():
+			list.add_child(Ui.strong(breach, 18, Ui.BAD))
+	if endless:
 		var report: Dictionary = record.endless
-		list.add_child(Ui.title("无尽结算", 36))
 		list.add_child(Ui.strong(EndlessUI.result_heading(report), 22, Ui.JADE_LIGHT))
 		for text in EndlessUI.result_lines(report):
 			if not text.is_empty():
 				list.add_child(Ui.label(text, 18))
+		preload("res://ui/run_recap.gd").add_button(list, self, record)
 		return
-	list.add_child(Ui.title("守至天亮" if bool(record.get("won", false)) else "此夜失守", 36))
 	var elapsed := int(record.get("time", 0))
 	list.add_child(Ui.label("守夜 %d 分 %02d 秒　｜　击退 %d 名恶客" % [
 		elapsed / 60, elapsed % 60, int(record.get("kills", 0))], 18))
 	list.add_child(Ui.label("守住 %d 大波　｜　剩余香火 %d　｜　门神出手 %d 次" % [
 		int(record.get("groups_completed", 0)), int(record.get("sun", 0)),
 		int(details.get("mowers_used", 0))], 18))
+	preload("res://ui/run_recap.gd").add_button(list, self, record)
 
 
 var _save_overlay: ColorRect
@@ -235,16 +245,17 @@ func _input(event: InputEvent) -> void:
 
 
 func _save_line(save_data: Dictionary) -> String:
-	var level_id = int(save_data.get("level_id", 1))
-	var level = Content.get_level(level_id)
+	var level := Content.get_level(int(save_data.get("level_id", 1)))
 	var sim_data: Dictionary = save_data.get("sim", {})
+	var location := "%s · %s" % [level.day_name, level.day_sub] if bool(level.get("special", false)) else (
+		"%s · 第 %d 夜 · %s" % [level.day_name, int(level.night) + 1, level.day_sub])
 	if save_data.has("settled"):
-		return "%s · %s · 主关已通关，可再守无尽" % [level.day_name, level.name]
+		return location + "\n已守到天亮，可以再守无尽。"
 	if bool(sim_data.get("endless_active", false)):
-		return "%s · %s · 无尽第 %d 波" % [level.day_name, level.name, maxi(1, int(sim_data.get("endless_wave", 0)))]
-	var wave = int(sim_data.get("wave_index", 0))
-	return "上次停在 %s·%s %s %s" % [level["day_name"], level["day_sub"],
-		level["name"], Content.wave_text(level, maxi(0,wave-1))]
+		var wave := int(sim_data.get("endless_wave", 0))
+		return location + ("\n无尽开局备战" if wave <= 0 else "\n无尽第 %d 波" % wave)
+	var released := int(sim_data.get("wave_index", 0))
+	return location + ("\n首拨恶客还没到" if released <= 0 else "\n%s" % Content.wave_text(level, released - 1))
 
 
 func _open_update():

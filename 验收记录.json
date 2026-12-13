@@ -1,47 +1,95 @@
 {
-  "version": "0.8.0",
-  "build": "318b875",
+  "version": "0.8.1",
+  "build": "7309e7a",
+  "build_time": "2026-12-13 13:16",
   "platform": "Windows x64",
   "exe": "YokaiNightMarket-win64.exe",
-  "bytes": 735746972,
-  "sha256": "ff5480a09f21ba4ec41d4c025973fc259a388cf550d85c556f799223f2055069",
+  "bytes": 742969308,
+  "sha256": "df71f4b41919e2e3c75556d5acb1d766970deee57bc1ac873dac9cd78593e51a",
   "update_map": "YokaiNightMarket-update-map.json",
-  "tested": {
-    "alive_guests": 90,
-    "speed": 1,
-    "sound": true,
-    "resolution": "2560x1600",
-    "uncapped_fps": 126.44,
-    "uncapped_frame_ms_p95": 12.35,
-    "capped_fps": 59.83,
-    "checks": {
-      "animation": "ANIMATION 1470 FAILURES 0",
-      "logic": "TOTAL 387  FAILURES 0",
-      "mechanics_book": "MECHANICS BOOK 324 CHECKS, 0 CAPTURES, 96 ENTRIES, FAILURES 0",
-      "player_ui": "PLAYER UI 369 FAILURES 0",
-      "scenery_hotfix": "SCENERY TOTAL 141 FAILURES 0",
-      "tide_routes": "TIDE ROUTES 54 FAILURES 0",
-      "tutorial": "TUTORIAL TOTAL 57  FAILURES 0",
-      "ultimate_duo": "ULTIMATE DUO TOTAL 94 FAILURES 0",
-      "ultimate_endless": "TOTAL 261 FAILURES 0",
-      "v051_refresh": "TOTAL 24 FAILURES 0",
-      "v070_plants": "V070 PLANTS TOTAL 50 FAILURES 0",
-      "v072": "V072 TOTAL 347 FAILURES 0",
-      "v073": "TOTAL 77 FAILURES 0",
-      "autosave": "17 项通过",
-      "projectile_edge_cases": "5 项通过"
+  "delta_vs_v080": {
+    "baseline_version": "0.8.0",
+    "baseline_bytes": 735746972,
+    "target_bytes": 742969308,
+    "reuse_bytes": 728875146,
+    "download_bytes": 14094162,
+    "missing_unique_chunks": 105,
+    "download_percent": 1.897,
+    "segments": 3066
+  },
+  "ultimate_evolutions_added": {
+    "ember-cicada": {
+      "ultimate_id": "ultimate-ember",
+      "name": "曜夜金蝉",
+      "active_skill": "ember-daybreak",
+      "skill_name": "曜照长夜",
+      "assets": {
+        "portrait": "godot/assets/sprites/ultimate-ember.png",
+        "pose_sheet": "godot/assets/sprites/animation/ultimate-ember-poses.png",
+        "motion_atlas": "godot/assets/sprites/motion/ultimate-ember.webp",
+        "skill_icon": "godot/assets/ui/skills/ember-daybreak.svg"
+      }
     },
-    "pack": {
-      "runtime_assertions": 93,
-      "motion_sheets_pixel_verified": 214,
-      "native_screens": [
-        "menu",
-        "almanac",
-        "tutorial",
-        "island",
-        "battle",
-        "armor-break"
-      ]
-    }
+    "sky-mortar": {
+      "ultimate_id": "ultimate-mortar",
+      "name": "鸣霄神炮",
+      "active_skill": "mortar-thunder",
+      "skill_name": "九霄鸣雷",
+      "assets": {
+        "portrait": "godot/assets/sprites/ultimate-mortar.png",
+        "pose_sheet": "godot/assets/sprites/animation/ultimate-mortar-poses.png",
+        "motion_atlas": "godot/assets/sprites/motion/ultimate-mortar.webp",
+        "skill_icon": "godot/assets/ui/skills/mortar-thunder.svg"
+      }
+    },
+    "projectile_atlas": "godot/assets/sprites/animation/battle-projectiles.webp (37 sprites)",
+    "font_subset_glyphs": 1968
+  },
+  "checks": {
+    "ultimate_ember_mortar": "ULTIMATE_EMBER_MORTAR_QA 79 checks, FAILURES 0",
+    "ultimate_ember_mortar_ui_1280": "99 checks, 15 captures, FAILURES 0",
+    "ultimate_ember_mortar_ui_1600": "99 checks, 15 captures, FAILURES 0",
+    "ultimate_ember_mortar_ui_1920": "99 checks, 15 captures, FAILURES 0",
+    "logic": "TOTAL 387 FAILURES 0",
+    "ultimate_duo": "ULTIMATE DUO TOTAL 98 FAILURES 0",
+    "ultimate_endless": "TOTAL 282 FAILURES 0",
+    "endless_shop": "ENDLESS SHOP 109 CHECKS, 0 FAILURES",
+    "player_ui": "PLAYER UI 369 FAILURES 0",
+    "mechanics_book": "MECHANICS BOOK 821 CHECKS, 0 CAPTURES, 126 ENTRIES, FAILURES 0",
+    "v081_pc_ui": "V081-PC UI 49 checks, 0 captures, FAILURES 0",
+    "ultimate_endless_ui": "ULTIMATE-ENDLESS UI 46 checks, 0 captures, FAILURES 0",
+    "selftest": "TOTAL 80 FAILURES 0",
+    "click": "TOTAL 84 FAILURES 0",
+    "tutorial": "TUTORIAL TOTAL 66 FAILURES 0",
+    "boss": "BOSS TESTS 143 FAILURES 0",
+    "special": "SPECIAL 190 FAILURES 0",
+    "patch": "TOTAL 167 FAILURES 0",
+    "animation": "ANIMATION 1483 FAILURES 0",
+    "v050": "V050 494 FAILURES 0",
+    "v051_refresh": "TOTAL 24 FAILURES 0",
+    "v052": "V052 TOTAL 45 FAILURES 0",
+    "v053": "V053 TOTAL 41 FAILURES 0",
+    "v054": "V054 TOTAL 75 FAILURES 0",
+    "nightmare": "NIGHTMARE TOTAL 164 FAILURES 0",
+    "v054_content": "NEW CONTENT TOTAL 62 FAILURES 0",
+    "v055": "V055 TOTAL 75 FAILURES 0",
+    "v056": "V056 TOTAL 148 FAILURES 0",
+    "v060": "V060 TOTAL 377 FAILURES 0",
+    "v061": "V061 TOTAL 80 FAILURES 0",
+    "v070_plants": "V070 PLANTS TOTAL 50 FAILURES 0",
+    "v072": "V072 TOTAL 347 FAILURES 0",
+    "v073": "TOTAL 77 FAILURES 0",
+    "tide_routes": "TIDE ROUTES 54 FAILURES 0",
+    "scenery_hotfix": "SCENERY TOTAL 141 FAILURES 0",
+    "update": "UPDATE TOTAL 2816 FAILURES 0",
+    "update_network": "PROXY TOTAL 22 FAILURES 0",
+    "compact_motion": "MOTION TOTAL 217 FAILURES 0",
+    "music_integrity": "24 approved music tracks match their source SHA-256"
+  },
+  "pack": {
+    "motion_sheets_pixel_verified": "MOTION TOTAL 217 FAILURES 0",
+    "ultimate_ember_mortar_main_pack": "ULTIMATE_EMBER_MORTAR_QA 79 checks, FAILURES 0",
+    "pack_v081_assets_and_news": "PACK_V081_ASSET_CHECK ok=true version=0.8.1 build=7309e7a",
+    "standalone_launch_smoke": "EXE_ALIVE=True (clean startup, no script/parse errors)"
   }
 }

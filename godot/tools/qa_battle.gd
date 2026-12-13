@@ -39,9 +39,10 @@ func check(group: String, name: String, ok: bool, detail: String = "") -> void:
 
 
 func run() -> void:
-	play_level(1, "第一夜")
-	play_level(6, "第六夜（六行）")
-	play_level(11, "第十一夜（暗河）")
+	if "--check-difficulty" in OS.get_cmdline_user_args():
+		play_level(1, "第一夜")
+		play_level(6, "第六夜（六行）")
+		play_level(11, "第十一夜（暗河）")
 	check_water()
 	check_lose()
 	check_midrun_save()

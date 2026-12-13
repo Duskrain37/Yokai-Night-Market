@@ -12,6 +12,7 @@ const MAX_A_DISCOUNT := 10000
 const MAX_B_DISCOUNT := 4000
 const MIN_POWER := 40
 const MAX_POWER := 100
+const MAX_ENDLESS_POWER := 115
 
 const DEFINITIONS := {
 	"shooter": {
@@ -38,26 +39,42 @@ const DEFINITIONS := {
 		"banner_title": "华灯凌霄 · 不夜天成",
 		"sacrifice_fx": "lantern-sacrifice", "arrival_fx": "lantern-arrival", "accent": "#ffcc70",
 	},
+	"ember-cicada": {
+		"ultimate_type": "ultimate-ember",
+		"name": "曜夜金蝉",
+		"skill_id": "ember-daybreak",
+		"skill_name": "曜照长夜",
+		"banner_title": "金蝉蜕壳 · 曜破长夜",
+		"sacrifice_fx": "ember-sacrifice", "arrival_fx": "ember-arrival", "accent": "#ff8a3d",
+	},
+	"sky-mortar": {
+		"ultimate_type": "ultimate-mortar",
+		"name": "鸣霄神炮",
+		"skill_id": "mortar-thunder",
+		"skill_name": "九霄鸣雷",
+		"banner_title": "雷火贯霄 · 鸣霄炮降",
+		"sacrifice_fx": "mortar-sacrifice", "arrival_fx": "mortar-arrival", "accent": "#d98448",
+	},
 }
 
 static func has_ultimate(type: String) -> bool:
 	return DEFINITIONS.has(type)
 
 static func base_damage(power: int) -> int:
-	return 25 + floori((clampi(power, MIN_POWER, MAX_POWER) - MIN_POWER) / 2.0)
+	return 25 + _steps(power, 2.0)
 
 static func homing_count(power: int) -> int:
-	return 16 + floori((clampi(power, MIN_POWER, MAX_POWER) - MIN_POWER) / 3.0)
+	return 16 + _steps(power, 3.0)
 
 static func heavy_damage(power: int) -> int:
 	return 2 * base_damage(power)
 
 static func cooldown(power: int) -> int:
-	return 40 - floori((clampi(power, MIN_POWER, MAX_POWER) - MIN_POWER) / 6.0)
+	return 40 - _steps(power, 6.0)
 
 
 static func _steps(power: int, step: float) -> int:
-	return floori((clampi(power, MIN_POWER, MAX_POWER) - MIN_POWER) / step)
+	return floori((clampi(power, MIN_POWER, MAX_ENDLESS_POWER) - MIN_POWER) / step)
 
 
 static func fox_spirit_count(power: int) -> int:
@@ -78,6 +95,10 @@ static func fox_cooldown(power: int) -> int:
 
 static func fox_charm_count(power: int) -> int:
 	return 4 + _steps(power, 10.0)
+
+
+static func fox_detonation_base_damage(power: int) -> int:
+	return 800 + (clampi(power, MIN_POWER, MAX_ENDLESS_POWER) - MIN_POWER) * 20
 
 
 static func lantern_incense(power: int) -> int:
@@ -106,3 +127,63 @@ static func lantern_dawn_cooldown(power: int) -> int:
 
 static func lantern_dawn_duration(power: int) -> int:
 	return 7 + _steps(power, 15.0)
+
+
+static func ember_ammo_cap(power: int) -> int:
+	return 8 + _steps(power, 15.0)
+
+
+static func ember_hit_damage(power: int) -> int:
+	return 140 + _steps(power, 2.0) * 3
+
+
+static func ember_molt_damage(power: int) -> int:
+	return 350 + _steps(power, 2.0) * 8
+
+
+static func ember_burn_dps(power: int) -> int:
+	return 60 + _steps(power, 2.0) * 2
+
+
+static func ember_body_vuln(power: int) -> float:
+	return 0.30 + _steps(power, 12.0) * 0.02
+
+
+static func ember_armor_vuln(power: int) -> float:
+	return 0.60 + _steps(power, 6.0) * 0.04
+
+
+static func ember_cooldown(power: int) -> int:
+	return 48 - _steps(power, 5.0)
+
+
+static func ember_flare_damage(power: int) -> int:
+	return 600 + _steps(power, 1.0) * 15
+
+
+static func mortar_shell_damage(power: int) -> int:
+	return 420 + _steps(power, 2.0) * 12
+
+
+static func mortar_frag_damage(power: int) -> int:
+	return 75 + _steps(power, 3.0) * 4
+
+
+static func mortar_zone_tick_damage(power: int) -> int:
+	return 45 + _steps(power, 2.0) * 2
+
+
+static func mortar_heavy_count(power: int) -> int:
+	return 9 + _steps(power, 15.0)
+
+
+static func mortar_heavy_damage(power: int) -> int:
+	return 2 * mortar_shell_damage(power)
+
+
+static func mortar_mega_damage(power: int) -> int:
+	return 4 * mortar_shell_damage(power)
+
+
+static func mortar_cooldown(power: int) -> int:
+	return 52 - _steps(power, 4.0)

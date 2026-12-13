@@ -98,7 +98,11 @@ def main() -> int:
             print(f"  !! subset failed for {source_name}\n{result.stderr}", file=sys.stderr)
             return 1
         if not target.exists() or target.read_bytes()!=temporary.read_bytes():
-            temporary.replace(target)
+            try:
+                temporary.replace(target)
+            except OSError:
+                target.write_bytes(temporary.read_bytes())
+                temporary.unlink()
         else:
             temporary.unlink()
         recipe_path.write_text(recipe)

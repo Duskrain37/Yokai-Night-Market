@@ -6,6 +6,7 @@ const Rules = preload("res://data/ultimates.gd")
 static func run(check: Callable) -> void:
 	_production(check)
 	_realms(check)
+	_ground_speed(check)
 	_map_exceptions(check)
 	_oil_save(check)
 	_dawn(check)
@@ -121,6 +122,24 @@ static func _realms(check: Callable) -> void:
 	sim.kill_plant(plant)
 	check.call(sim.lantern_realm_tier == 0 and sim.lantern_below_2_t == 0.0 and sim.lantern_below_3_t == 0.0,
 		"灯尊阵亡立即撤去全图境界")
+
+
+static func _ground_speed(check: Callable) -> void:
+	for trial in [[500, false, 1.0], [6000, false, .8], [500, true, .65], [6000, true, .52]]:
+		var sim := _make()
+		var lantern := _lantern(sim)
+		sim.sun = int(trial[0])
+		sim.update_lantern_realm(0.0)
+		if trial[1]:
+			sim._cast_lantern_dawn(lantern)
+		var guest := sim.spawn_zombie("straw", 2, {"x": 900.0})
+		var origin := guest.pos.x
+		for _i in range(60):
+			sim.tick(1.0 / 60.0)
+		var expected := float(trial[2])
+		check.call(is_equal_approx(sim.guest_attribute_factor(guest, "speed"), expected)
+			and absf(origin - guest.pos.x - guest.speed * expected) < .008,
+			"地面恶客实际走速为原速的%d%%，与状态倍率一致" % roundi(expected * 100.0))
 
 
 static func _map_exceptions(check: Callable) -> void:

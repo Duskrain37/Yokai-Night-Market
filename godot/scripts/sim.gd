@@ -15,6 +15,11 @@ extends RefCounted
 const Attr=preload("res://data/attribute_rules.gd")
 const Skills=preload("res://data/active_skills.gd")
 const UltimateRules = preload("res://data/ultimates.gd")
+const EndlessShopBuffs = preload("res://scripts/endless_shop_buffs.gd")
+const BattleRecap = preload("res://scripts/battle_recap.gd")
+var recap := BattleRecap.new()
+const SIMING_DIRECTIONS := [-45, -30, -15, -10, 10, 15, 30, 45]
+const SIMING_DIRECTION_WEIGHTS := [5.0, 10.0, 15.0, 20.0, 20.0, 15.0, 10.0, 5.0]
 const FoxUltimate = preload("res://scripts/fox_ultimate.gd")
 var fox = FoxUltimate.new(self)
 var fox_link_pulses: Array = []
@@ -22,6 +27,7 @@ const ChapterDynamics = preload("res://scripts/chapter_dynamics.gd")
 var chapter = ChapterDynamics.new(self)
 const ShoreDynamics = preload("res://scripts/shore_dynamics.gd")
 var shore = ShoreDynamics.new(self)
+const ShopTerrain = preload("res://scripts/endless_shop_terrain.gd")
 const PlantAdditions = preload("res://scripts/plant_additions_v070.gd")
 var additions = PlantAdditions.new(self)
 const V072 = preload("res://scripts/plant_additions_v072.gd")
@@ -34,6 +40,8 @@ var unique_skill_ready_at := 0.0
 var global_silence_until := 0.0
 
 class Plant:
+	var dual_capstone := false
+	var ult_overlimit_used := false
 	var seed_priority := ""
 	var toad_mode := "hoard"
 	var toad_shots := 0
@@ -51,6 +59,7 @@ class Plant:
 	var cloud_cell := 0
 	var cloud_drop := 0.0
 	var cloud_scale := 1.0
+	var shop_cloud_attack_scale := 1.0
 	var uid := ""
 	var paid_incense = 0
 	var sealed_until = 0.0
@@ -225,13 +234,20 @@ class Plant:
 	var ember_reload_at = -1.0
 	var ember_ready_at = -1.0
 	var ember_reloaded_at = -10.0
+	var ember_overdrive_until := -10.0
+	var ember_flare_at := -1.0
+	var ember_reclaim_cd_at := -1.0
+	var mortar_salvo_left := 0
+	var mortar_salvo_at := -1.0
+	var mortar_salvo_heavy := false
+	var mortar_mega_at := -1.0
 
 	func damage_multiplier(self_bonus: float = 0.0) -> float:
 		return (1.0 + buff_damage + self_bonus) * (1.0 - damage_penalty)
 
 
 	func attack_rate(self_bonus: float = 0.0) -> float:
-		return (1.0 + haste + self_bonus) * (1.0 - haste_penalty)
+		return (1.0 + haste + self_bonus) * (1.0 - haste_penalty) * shop_cloud_attack_scale
 
 
 	func tier(path_id: int) -> int:
@@ -268,6 +284,7 @@ class Zombie:
 	var flight_broken := false
 	var barge_clock := 0.0
 	var barge_hit := false
+	var shop_fireline_state := 0
 	var uid := ""
 	var boss_role := ""
 	var boss_meta: Dictionary = {}
@@ -280,6 +297,9 @@ class Zombie:
 	var armor := 0.0
 	var max_armor := 0.0
 	var revealed_tier := 0
+	var revealed_power := 0
+	var revealed_owner_uid := ""
+	var ember_shattered := false
 	var damage_carry: Dictionary = {}
 	var armor_type = ""
 	var armor_name = ""
@@ -575,6 +595,9 @@ var special_bosses_completed = 0
 var wave_time_offset = 0.0
 var special_rest_until = 0.0
 var boss_history: Array=[]
+const EMPTY_BATCH_DELAY := 0.2
+static var _desktop_rules := not OS.has_feature("android") and not "--mobile" in OS.get_cmdline_user_args()
+var _empty_batch_due_at := -1.0
 
 const LANTERN_FIELDS := [
 	"lantern_realm_tier", "lantern_below_2_t", "lantern_below_3_t", "lantern_realm_changed_at",
@@ -601,6 +624,8 @@ const ENDLESS_FIELDS := [
 	"endless_batch_at", "endless_spawn_paused", "endless_speed_mul", "endless_dps_mul",
 	"endless_kills_at_entry", "endless_ultimates",
 ]
+const EndlessShopRules = preload("res://data/endless_shop.gd")
+var endless_shop: Dictionary = EndlessShopRules.initial_state()
 var endless_active := false
 var endless_wave := 0
 var endless_cleared_waves := 0
@@ -727,6 +752,8 @@ func _reset(loadout: Array) -> void:
 	lane_breaches = []
 	for r in rows:
 		lane_breaches.append(0)
+	if _desktop_rules:
+		recap.reset(rows)
 	damage_by_type = {}
 	wave_peak = {}
 	rows_planted = {}
@@ -750,6 +777,7 @@ func _reset(loadout: Array) -> void:
 	result = {}
 	boss = null
 	special_bosses_completed=0;wave_time_offset=0.0;special_rest_until=0.0;boss_history.clear()
+	_empty_batch_due_at = -1.0
 	_reset_endless()
 	_reset_lantern_realm()
 	banner = {}
@@ -835,7 +863,8 @@ func plant_on_stage(plant: Plant) -> bool:
 
 
 func _unprotected_in_tide(plant: Plant) -> bool:
-	return not plant.is_lily and shore.flooded(plant.col, plant.row) and lily_at(plant.col, plant.row) == null
+	return (not plant.is_lily and shore.flooded(plant.col, plant.row) and lily_at(plant.col, plant.row) == null
+		and not ShopTerrain.active(self, "island_tide_ward"))
 
 
 func plant_water_depth(plant: Plant) -> float:
@@ -858,7 +887,8 @@ func _pause_cloud_plant(plant: Plant, dt: float) -> void:
 	for key in ["growth_next", "growth_extra_at", "tree_bonus_next", "skill_next_shot_at",
 		"mortar_burst_at", "mortar_followup_at", "shooter_quick_at", "lob_followup_at",
 		"censer_followup_at", "income_shot_at", "firework_extra_at", "collector_ready_at",
-		"squash_at", "ember_ready_at", "ember_reload_at"]:
+		"squash_at", "ember_ready_at", "ember_reload_at", "ember_flare_at",
+		"mortar_salvo_at", "mortar_mega_at"]:
 		if float(plant.get(key)) >= 0.0: plant.set(key, float(plant.get(key)) + dt)
 	plant.action_at = -10.0
 
@@ -922,7 +952,8 @@ func gain_incense(amount: int) -> int:
 	return received
 
 func upgrade_status(plant: Plant,path_id: int) -> Dictionary:
-	var status := Upgrades.path_status(plant.type,plant.upgrades,path_id)
+	var dual := _desktop_rules and endless_active and plant.dual_capstone and factor("one_path") == 0 and factor("no_capstone") == 0
+	var status := Upgrades.path_status(plant.type, plant.upgrades, path_id, dual)
 	if not status.ok:return status
 	status.cost=ceili(float(status.cost)*float([1.0,1.5,2.0][factor("price")]))
 	status.cost=ceili(float(status.cost)*v072.discount(plant))
@@ -945,14 +976,14 @@ func ultimate_status(plant: Plant) -> Dictionary:
 		return status
 	var candidates: Array[Plant] = []
 	var routes := [false, false, false]
-	var unique := true
+	var same_form := 0
 	var all_wish := 0
 	var all_cost := 0
 	for other in plants:
 		if other.dead:
 			continue
 		if other.is_ultimate and other.ultimate_origin == plant.type:
-			unique = false
+			same_form += 1
 		if other.type != plant.type or other.ash or other.is_ultimate:
 			continue
 		candidates.append(other)
@@ -971,11 +1002,15 @@ func ultimate_status(plant: Plant) -> Dictionary:
 	var missing: Array[String] = []
 	if plant.wish_total() < UltimateRules.MIN_PLANT_WISH:
 		missing.append("本株还缺 %d 点愿力" % (UltimateRules.MIN_PLANT_WISH - plant.wish_total()))
+	elif tutorial != null and tutorial_lesson == 4 and tutorial_step() == "wish":
+		missing.append("请先收下中央红灯笼产出的香火")
 	for i in routes.size():
 		if not routes[i]:
 			missing.append("场上缺少第 %d 路三级%s" % [i + 1, plant.def.name])
-	if not unique:
-		missing.append("场上已有%s" % UltimateRules.DEFINITIONS[plant.type].name)
+	var can_twin: bool = _desktop_rules and endless_active and plant.type in endless_shop.get("unlocked_twin_ultimates", [])
+	if same_form >= (2 if can_twin else 1):
+		var form_name := String(UltimateRules.DEFINITIONS[plant.type].name)
+		missing.append("场上已有两株%s" % form_name if can_twin else "场上已有%s" % form_name)
 	if sun < cost:
 		missing.append("还缺 %d 香火" % (cost - sun))
 	if time < curfew_until:
@@ -1014,6 +1049,8 @@ func evolve_ultimate(plant: Plant) -> Dictionary:
 		offering.dead = true
 	plant.type = definition.ultimate_type
 	plant.def = Content.PLANTS[plant.type]
+	if _desktop_rules:
+		recap.evolved(plant)
 	plant.is_ultimate = true
 	plant.ultimate_origin = origin
 	plant.ultimate_power = int(status.power)
@@ -1037,10 +1074,25 @@ func evolve_ultimate(plant: Plant) -> Dictionary:
 	plant.ult_attack_count = 0
 	plant.ult_diag_flip = false
 	plant.ult_burst_step = 0
+	plant.ember_ready_at = -1.0
+	plant.ember_reload_at = -1.0
+	plant.ember_reloaded_at = -10.0
+	plant.ember_quick_pending = false
+	plant.ember_overdrive_until = -10.0
+	plant.ember_flare_at = -1.0
+	plant.ember_reclaim_cd_at = -1.0
+	plant.mortar_burst_left = 0
+	plant.mortar_followup_at = -1.0
+	plant.mortar_active_ready_at = 0.0
+	plant.mortar_salvo_left = 0
+	plant.mortar_salvo_at = -1.0
+	plant.mortar_salvo_heavy = false
+	plant.mortar_mega_at = -1.0
 	refresh_plant_buffs()
 	match plant.type:
 		"ultimate-cat": _init_fox_spirits(plant)
 		"ultimate-lantern": update_lantern_realm(0.0)
+		"ultimate-ember": plant.ember_ammo = UltimateRules.ember_ammo_cap(plant.ultimate_power)
 	note_endless_ultimate(plant)
 	magic_effect(String(definition.arrival_fx), plant.pos, 520.0, 1.28)
 	sfx("capstone")
@@ -1048,6 +1100,10 @@ func evolve_ultimate(plant: Plant) -> Dictionary:
 	banner = {"text": definition.banner_title, "subtitle": "终极进化达成 · 愿能 %d" % status.power,
 		"t": 4.2, "max": 4.2, "style": "ultimate", "ceremony": true, "accent": definition.accent,
 		"ultimate_type": plant.type}
+	if tutorial != null and tutorial_lesson == 4:
+		tutorial.step = "skill"
+		for row in [1, 2, 3]:
+			_tutorial_guest("ghost", row, cell_pos(6, row).x, 2100.0)
 	status.ok = true
 	return status
 
@@ -1067,6 +1123,8 @@ func record_wish_damage(owner_uid: String, actual_damage: float) -> void:
 
 
 func record_wish_incense(plant: Plant, amount: float) -> void:
+	if _desktop_rules:
+		recap.incense(plant.uid, roundi(amount))
 	if not plant.wish_unlocked() or amount <= 0.0:
 		return
 	plant.wish_incense_carry += amount
@@ -1192,6 +1250,9 @@ func place_free(type: String, col: int, row: int) -> Plant:
 	var def: Dictionary = Content.PLANTS[type]
 	var plant = Plant.new()
 	plant.uid="p%d" % plant.get_instance_id()
+	if _desktop_rules and not _restoring_cloud_units:
+		while recap.plants.has(plant.uid):
+			plant.uid += "p"
 	plant.type = type
 	plant.paid_incense = int(def.get("cost", 0))
 	plant.def = def
@@ -1199,6 +1260,8 @@ func place_free(type: String, col: int, row: int) -> Plant:
 	plant.ultimate_origin = String(def.get("ultimate_origin", ""))
 	if plant.is_ultimate:
 		plant.ultimate_power = UltimateRules.MIN_POWER
+		if type == "ultimate-ember":
+			plant.ember_ammo = UltimateRules.ember_ammo_cap(plant.ultimate_power)
 	plant.row = row
 	plant.col = col
 	plant.pos = cell_pos(col, row)
@@ -1224,6 +1287,8 @@ func place_free(type: String, col: int, row: int) -> Plant:
 		if lily_at(col, row) != null:
 			plant.on_lily = true
 	plants.append(plant)
+	if _desktop_rules and not _restoring_cloud_units:
+		recap.register(plant)
 	if type == "ultimate-lantern" and not _restoring_cloud_units:
 		update_lantern_realm(0.0)
 	if type=="year-banyan":_banyan_cache_at=-1
@@ -1236,6 +1301,9 @@ func place_free(type: String, col: int, row: int) -> Plant:
 
 
 func try_place_card(index: int, col: int, row: int, at: Vector2) -> bool:
+	if tutorial != null and tutorial_lesson == 4:
+		deny("这一课已经摆好草木，请点击中央的红灯笼。", at)
+		return false
 	if time<curfew_until:
 		deny("宵禁中，暂不能种植",at);return false
 	if index < 0 or index >= cards.size():
@@ -1335,6 +1403,8 @@ func _damage_plant_impl(plant: Plant, amount: float, from: Zombie = null) -> voi
 	if bool(plant.ash) or time < plant.ward_until or time < plant.lantern_invuln_until:
 		return
 	if from != null:amount *= guest_attribute_factor(from,"damage")
+	if plant.type == "ultimate-ember" and plant.ember_ready_at >= 0.0:
+		amount *= 0.5
 	amount *= 1.0 - plant_guard(plant)
 	amount = quantized_damage(plant.damage_carry, "bite" if from != null else "impact", amount, from != null)
 	if from != null and from.eating:plant.eaten_until=time+0.2
@@ -1374,6 +1444,8 @@ func _damage_plant_impl(plant: Plant, amount: float, from: Zombie = null) -> voi
 		return
 	if plant.guard_t > 0.0:
 		amount *= 1.0 - plant.guard
+	if plant.hp <= amount and _desktop_rules and endless_active and EndlessShopBuffs.rescue(self, plant):
+		return
 	if plant.hp <= amount and _try_lantern_save(plant):
 		return
 	if plant.hp <= amount and time >= plant.ward_ready_at and not bool(plant.def.get("ash",false)):
@@ -1457,6 +1529,8 @@ func kill_plant(plant: Plant, silent: bool = false) -> void:
 
 func shovel_at(col: int, row: int) -> Dictionary:
 	"""返回被铲掉的东西：{ok, text, shell}。龟甲罩与浮台可单独拆。"""
+	if tutorial != null and tutorial_lesson == 4:
+		return {"ok": false, "text": "请留下这三株红灯笼，完成终极进化。", "shell": false}
 	var main = main_plant_at(col, row)
 	var lily = lily_at(col, row)
 	if tutorial != null:
@@ -1560,7 +1634,7 @@ func _refresh_plant_penalties(plant: Plant) -> void:
 	plant.haste_penalty=1.0-Attr.penalty(plant.penalties,"haste",time)
 
 
-func plant_effect_lines(plant: Plant, compact: bool = false) -> PackedStringArray:
+func plant_effect_lines(plant: Plant, show_ultimate_states: bool = false) -> PackedStringArray:
 	var lines := PackedStringArray()
 	var uses_production := _uses_production_interval(plant)
 	var uses_damage: bool = plant_can_attack(plant) and plant.type != "kelp"
@@ -1622,15 +1696,33 @@ func plant_effect_lines(plant: Plant, compact: bool = false) -> PackedStringArra
 		lines.append("伞盾 · 剩余 %d 点" % ceili(plant.wish))
 	if plant.lantern_invuln_until > time:
 		lines.append("添油续命 · 金罩尚余%.1f秒" % (plant.lantern_invuln_until - time))
-	if compact:
-		for i in lines.size():
-			lines[i] = lines[i].get_slice(" · ", 0)
+	if plant.type == "ultimate-ember" and plant.ember_ready_at >= 0.0:
+		_guard_ember_shell(plant)
+	if show_ultimate_states and plant.is_ultimate:
 		if plant.type == "ultimate-lantern" and lantern_realm_tier > 0:
-			lines.append(["", "华灯初上", "夜市如昼", "不夜天城"][lantern_realm_tier])
-		if plant.skill_effect_until > time:
+			var realm_name: String = ["", "华灯初上", "夜市如昼", "不夜天城"][lantern_realm_tier]
+			lines.append("%s · 当前处于第 %d 境" % [realm_name, lantern_realm_tier])
+		elif plant.type == "ultimate-ember":
+			if plant.ember_ready_at >= 0.0:
+				lines.append("合翅金蜕 · %.1f 秒后破壳出翅" % maxf(0.0, plant.ember_ready_at - time))
+			elif plant.ember_flare_at >= 0.0:
+				lines.append("曜照长夜 · 即将照破全场")
+			else:
+				if time < plant.ember_overdrive_until:
+					lines.append("永昼狂鸣 · 不耗弹药还剩 %.1f 秒" % (plant.ember_overdrive_until - time))
+				lines.append("余烬翅匣 · 剩余 %d / %d 轮" % [plant.ember_ammo, UltimateRules.ember_ammo_cap(plant.ultimate_power)])
+		elif plant.type == "ultimate-mortar":
+			if plant.mortar_mega_at >= 0.0:
+				lines.append("镇世鸣霄弹 · 即将落下敌阵")
+			elif plant.mortar_salvo_left > 0:
+				var title := String(active_skill_status(plant).name) if plant.mortar_salvo_heavy else "三响连霄"
+				lines.append("%s · 还将连轰 %d 枚" % [title, plant.mortar_salvo_left])
+		if plant.type == "ultimate-shooter" and plant.skill_shots_left > 0:
+			lines.append("%s · 还将连发 %d 轮" % [active_skill_status(plant).name, plant.skill_shots_left])
+		elif plant.type != "ultimate-ember" and plant.type != "ultimate-mortar" and plant.skill_effect_until > time:
 			var skill_name := String(active_skill_status(plant).get("name", ""))
 			if not skill_name.is_empty():
-				lines.append(skill_name)
+				lines.append("%s · 效果还将持续 %.1f 秒" % [skill_name, plant.skill_effect_until - time])
 	return lines
 
 
@@ -1638,6 +1730,24 @@ func _uses_production_interval(plant: Plant) -> bool:
 	return plant.def.has("produce") or plant.type == "year-banyan" \
 		or (plant.type == "wish-till" and plant.tier(1) == 3) \
 		or (plant.type == "vow-toad" and plant.tier(3) >= 2 and plant.toad_mode == "hoard")
+
+
+func plant_recap_lines(plant: Plant) -> PackedStringArray:
+	var lines := PackedStringArray()
+	if not _desktop_rules:
+		return lines
+	var stats: Dictionary = recap.plants.get(plant.uid, {})
+	var damage := roundi(float(stats.get("damage", 0.0)))
+	var incense := int(stats.get("incense", 0))
+	var repelled := int(stats.get("repelled", 0))
+	var produces := incense > 0 or _uses_production_interval(plant) or plant.type in ["cash-pod", "wish-till"] \
+		or (plant.type == "umbrella" and plant.tier(2) > 0)
+	var show_damage := not produces or damage > 0 or plant_can_attack(plant)
+	var headline := "累计伤害 %d" % damage if show_damage else "产出香火 %d" % incense
+	lines.append("%s　·　击退恶客 %d 名" % [headline, repelled])
+	if produces and show_damage:
+		lines.append("产出香火 %d" % incense)
+	return lines
 
 
 func plant_can_attack(plant: Plant) -> bool:
@@ -1663,7 +1773,7 @@ func _init_fox_spirits(plant: Plant) -> void:
 
 func plant_projectile(plant: Plant) -> bool:
 	if plant.type=="vow-toad":return true
-	return plant.type in ["shooter","ultimate-shooter","needle","lobber","firework","sky-kite","cat","ember-cicada","star","sky-mortar","soul-casket","blank-orchid"] or (plant.type=="year-banyan" and plant.tier(2)>0) or (plant.type=="wall" and plant.tier(3)>0) or (plant.type=="lantern" and plant.tier(2)>=3) or (plant.type=="wish-till" and plant.tier(2)>=3) or (plant.type=="dragon" and plant.tier(3)>0)
+	return plant.type in ["shooter","ultimate-shooter","needle","lobber","firework","sky-kite","cat","ember-cicada","ultimate-ember","star","sky-mortar","ultimate-mortar","soul-casket","blank-orchid"] or (plant.type=="year-banyan" and plant.tier(2)>0) or (plant.type=="wall" and plant.tier(3)>0) or (plant.type=="lantern" and plant.tier(2)>=3) or (plant.type=="wish-till" and plant.tier(2)>=3) or (plant.type=="dragon" and plant.tier(3)>0)
 
 func _tree_covers(source: Plant,target: Plant) -> bool:
 	if source.type != "year-banyan" or source.tier(3) < 1 or source.sleep_until > time or source.sealed_until > time:
@@ -1691,11 +1801,13 @@ func _guest_exposed(z: Zombie) -> bool:
 
 func _owner_air(uid: String) -> bool:
 	for plant in plants:
-		if plant.uid==uid:return plant.sees_air
+		if plant.uid == uid:
+			return plant.sees_air or plant.type in ["ultimate-ember", "ultimate-mortar"]
 	return false
 
 func refresh_plant_buffs() -> void:
 	plant_bonus_sources.clear()
+	var frenzy := _desktop_rules and endless_active and bool(endless_shop.get("frenzy_active", false))
 	var lantern_ultimate := lantern_source()
 	var realm_damage := 0.0
 	var realm_haste := 0.0
@@ -1787,6 +1899,11 @@ func refresh_plant_buffs() -> void:
 		plant.haste = (blessing_haste + till + cheer + herbal + bell + banyan) if attacks and plant.type!="soul-casket" else 0.0
 		if not attacks or plant.type=="soul-casket":blessing_haste=0;till=0;cheer=0;herbal=0;bell=0
 		var sources := {}
+		if attacks and frenzy:
+			var frenzy_haste := 0.0 if plant.type == "soul-casket" else 0.35
+			plant.buff_damage += 0.25
+			plant.haste += frenzy_haste
+			sources["焚香狂飙"] = Vector2(0.25, frenzy_haste)
 		if attacks and realm_damage > 0.0:
 			plant.buff_damage += realm_damage
 			sources["不夜灯尊"] = Vector2(realm_damage, 0.0)
@@ -1839,10 +1956,18 @@ func _reset_lantern_realm() -> void:
 
 
 func lantern_source() -> Plant:
+	var strongest: Plant = null
+	var strongest_ready := false
+	var choose: bool = _desktop_rules and endless_active and "lantern" in endless_shop.get("unlocked_twin_ultimates", [])
 	for plant in plants:
 		if plant.type == "ultimate-lantern" and not plant.dead and not plant.ash:
-			return plant
-	return null
+			if not choose:
+				return plant
+			var ready: bool = plant.sleep_until <= time and plant.sealed_until <= time
+			if strongest == null or (ready and not strongest_ready) or (ready == strongest_ready and plant.ultimate_power > strongest.ultimate_power):
+				strongest = plant
+				strongest_ready = ready
+	return strongest
 
 
 func update_lantern_realm(dt: float) -> void:
@@ -1893,7 +2018,7 @@ func _try_lantern_save(plant: Plant) -> bool:
 	lantern_wave_saves += 1
 	update_lantern_realm(0.0)
 	magic_effect("lantern-save", plant.pos, 115.0, 2.5, {"target_uid": plant.uid, "source": source.pos})
-	float_text(plant.pos + Vector2(0.0, -57.0), "添油续命 -%d香火" % cost, Color("#ffde8b"), 20, 1.7)
+	float_text(plant.pos + Vector2(0.0, -57.0), "添油续命消耗了 %d 香火" % cost, Color("#ffde8b"), 20, 2.1)
 	sfx("bell")
 	return true
 
@@ -1929,6 +2054,8 @@ func _advance_lantern_dawn(dt: float) -> void:
 	if dawn_frame_pause <= 0.0:
 		return
 	wave_time_offset += dawn_frame_pause
+	if _empty_batch_due_at >= 0.0:
+		_empty_batch_due_at += dawn_frame_pause
 	if special_rest_until > time - dt:
 		special_rest_until += dawn_frame_pause
 	if endless_active:
@@ -1983,9 +2110,37 @@ func update_economy(dt: float) -> void:
 		})
 
 
+func _track_empty_batch() -> void:
+	if not _desktop_rules:
+		return
+	if training or tutorial != null or boss != null or not spawn_queue.is_empty() or not pending_spawns.is_empty():
+		_empty_batch_due_at = -1.0
+		return
+	if endless_active:
+		# 整备期和每四波一次的恶首登场使用各自的时钟。
+		if endless_next_batch == 0 or endless_rest_until > 0.0 or endless_boss_waiting \
+				or (endless_next_batch >= Content.WAVES_PER_GROUP and endless_wave % 4 == 0):
+			_empty_batch_due_at = -1.0
+			return
+	elif wave_index == 0 or wave_index >= level.get("waves", []).size() or checkpoint_waiting() or time < special_rest_until:
+		_empty_batch_due_at = -1.0
+		return
+	elif special_rest_until > 0.0 and absf(float(level.waves[wave_index].t) + wave_time_offset - special_rest_until) < 0.000001:
+		# 恶首退场后的第一拨按检查点设定的时刻接上。
+		_empty_batch_due_at = -1.0
+		return
+	for guest: Zombie in zombies:
+		if (guest.alive() or (not guest.dead and guest.revive_at >= 0.0)) and guest.boss_role not in ["body", "prop"]:
+			_empty_batch_due_at = -1.0
+			return
+	if _empty_batch_due_at < 0.0 and not is_dawn_active():
+		_empty_batch_due_at = time + EMPTY_BATCH_DELAY
+
+
 func update_waves() -> void:
 	if training:
 		return
+	_track_empty_batch()
 	if endless_active:
 		_update_endless_waves()
 		return
@@ -1999,10 +2154,16 @@ func update_waves() -> void:
 		_release_queued_zombies()
 		return
 	var waves: Array = level.get("waves", [])
-	if tutorial == null and wave_index >= 3 * Content.WAVES_PER_GROUP + 1 and wave_index < waves.size() and spawn_queue.is_empty() and pending_spawns.is_empty() and not checkpoint_waiting() and time >= special_rest_until and active_zombies() <= 2:
+	var schedule_time := time
+	if _empty_batch_due_at >= 0.0:
+		if time + 0.000001 < _empty_batch_due_at:
+			return
+		wave_time_offset = time - float(waves[wave_index].t)
+		schedule_time += 0.000001
+	elif not _desktop_rules and tutorial == null and wave_index >= 3 * Content.WAVES_PER_GROUP + 1 and wave_index < waves.size() and spawn_queue.is_empty() and pending_spawns.is_empty() and not checkpoint_waiting() and time >= special_rest_until and active_zombies() <= 2:
 		var due: float = float(waves[wave_index].t) + wave_time_offset
 		if time < due: wave_time_offset -= due - time
-	while wave_index < waves.size() and time >= float(waves[wave_index]["t"])+wave_time_offset \
+	while wave_index < waves.size() and schedule_time >= float(waves[wave_index]["t"])+wave_time_offset \
 			and not checkpoint_waiting() and time>=special_rest_until:
 		var wave: Dictionary = waves[wave_index]
 		wave_index += 1
@@ -2100,6 +2261,7 @@ func _finish_checkpoint() -> void:
 
 
 func queue_wave(wave: Dictionary, wave_no: int = -1) -> void:
+	_empty_batch_due_at = -1.0
 	if wave_no < 0:
 		wave_no = maxi(0, wave_index - 1)
 	_note_lantern_major_wave(wave_no)
@@ -2328,6 +2490,8 @@ func _summon_next_wave() -> bool:
 
 
 func _reset_endless() -> void:
+	_empty_batch_due_at = -1.0
+	endless_shop = EndlessShopRules.initial_state()
 	endless_active = false
 	endless_wave = 0
 	endless_cleared_waves = 0
@@ -2385,8 +2549,134 @@ func endless_pressure() -> float:
 
 
 func endless_can_summon() -> bool:
-	return endless_active and boss == null and not endless_boss_waiting \
+	return endless_active and not endless_shop_open() and boss == null and not endless_boss_waiting \
 		and (endless_wave == 0 or endless_rest_until > 0.0 or endless_next_batch < Content.WAVES_PER_GROUP)
+
+
+func endless_shop_open() -> bool:
+	return _desktop_rules and endless_active and bool(endless_shop.open)
+
+
+func open_endless_shop() -> bool:
+	if not _desktop_rules or not endless_active or endless_wave <= 0 or endless_wave % 4 != 0 \
+			or endless_boss_kills <= int(endless_shop.k):
+		return false
+	endless_shop.open = true
+	endless_shop.k = endless_boss_kills
+	endless_shop.r = 0
+	_draw_shop_shelf()
+	return true
+
+
+func _draw_shop_shelf() -> void:
+	var generator := RandomNumberGenerator.new()
+	var cursor := String(endless_shop.rng_state)
+	if cursor.is_empty():
+		generator.seed = hash([str(rng.seed), level_id, "nightmarket-endless-shop"])
+	else:
+		generator.state = int(cursor)
+	endless_shop.shelves = EndlessShopRules.draw_shelf(self, generator)
+	endless_shop.rng_state = str(generator.state)
+	endless_shop.sold = [false, false, false]
+
+
+func endless_shop_refresh_cost() -> int:
+	return EndlessShopRules.refresh_cost(int(endless_shop.k), int(endless_shop.r))
+
+
+func roll_endless_shop() -> bool:
+	if not endless_shop_open():
+		return false
+	var cost := endless_shop_refresh_cost()
+	if sun < cost:
+		return false
+	sun -= cost
+	endless_shop.r = int(endless_shop.r) + 1
+	_draw_shop_shelf()
+	update_lantern_realm(0.0)
+	return true
+
+
+func endless_shop_offers() -> Array:
+	var offers: Array = []
+	for slot in endless_shop.shelves.size():
+		var id := String(endless_shop.shelves[slot])
+		if not EndlessShopRules.ITEMS.has(id):
+			offers.append({"id": "", "sold": false, "eligible": false})
+			continue
+		var item: Dictionary = EndlessShopRules.ITEMS[id]
+		var n := int(endless_shop.counts.get(id, 0))
+		var tier := int(item.tier)
+		var sold := bool(endless_shop.sold[slot])
+		var description := String(item.copy)
+		if id == "market_charter":
+			description += " 每艘船送来 %d 香火。" % (600 + 100 * int(endless_shop.k))
+		offers.append({"id": id, "name": item.name, "description": description, "rarity": EndlessShopRules.RARITIES[tier],
+			"rarity_name": EndlessShopRules.RARITY_NAMES[tier], "color": EndlessShopRules.RARITY_COLORS[tier],
+			"price": EndlessShopRules.price(id, int(endless_shop.k), n), "limit": int(item.get("limit", 0)),
+			"bought": n, "sold": sold, "eligible": not sold and EndlessShopRules.eligible(self, id),
+			"selection": String(item.get("selection", ""))})
+	return offers
+
+
+func _shop_item_at(slot: int) -> String:
+	if not endless_shop_open() or slot < 0 or slot >= endless_shop.shelves.size() or bool(endless_shop.sold[slot]):
+		return ""
+	return String(endless_shop.shelves[slot])
+
+
+func endless_shop_choices(slot: int, payload: Dictionary = {}) -> Array:
+	var id := _shop_item_at(slot)
+	if not EndlessShopRules.ITEMS.has(id) or not EndlessShopRules.eligible(self, id):
+		return []
+	return EndlessShopRules.choices(self, id, payload)
+
+
+func buy_endless_item(slot: int, payload: Dictionary = {}) -> bool:
+	var id := _shop_item_at(slot)
+	if not EndlessShopRules.ITEMS.has(id) or not EndlessShopRules.eligible(self, id):
+		return false
+	var n := int(endless_shop.counts.get(id, 0))
+	var cost := EndlessShopRules.price(id, int(endless_shop.k), n)
+	if sun < cost:
+		return false
+	var selected := String(EndlessShopRules.ITEMS[id].get("selection", ""))
+	if not selected.is_empty():
+		var candidates := EndlessShopRules.choices(self, id, payload)
+		if id == "restore_guardian" and not payload.has("target") and candidates.size() == 1:
+			payload = {"target": candidates[0].key}
+		var key: Variant = payload.get("target")
+		if key == null or not candidates.any(func(choice): return choice.key == key):
+			return false
+	var removed_index := -1
+	if id == "swap_card":
+		removed_index = cards.find_custom(func(card): return card.id == payload.get("remove"))
+		if removed_index < 0:
+			return false
+	sun -= cost
+	if id == "swap_card":
+		cards[removed_index] = _new_card(String(payload.target))
+	elif id == "extra_slot":
+		endless_shop.extra_slots = int(endless_shop.extra_slots) + 1
+		cards.append(_new_card(String(payload.target)))
+	else:
+		EndlessShopRules.effect_source(id).apply(self, id, payload)
+	endless_shop.counts[id] = n + 1
+	endless_shop.sold[slot] = true
+	update_lantern_realm(0.0)
+	return true
+
+
+func _new_card(type: String) -> Dictionary:
+	return {"id": type, "def": Content.PLANTS[type], "cd": 0.0, "discount": 0}
+
+
+func close_endless_shop() -> bool:
+	if not endless_shop_open():
+		return false
+	endless_shop.open = false
+	endless_rest_until = time + 8.0
+	return true
 
 
 func _start_endless_wave() -> void:
@@ -2394,6 +2684,8 @@ func _start_endless_wave() -> void:
 		banner.clear()
 	endless_rest_until = 0.0
 	endless_wave += 1
+	if _desktop_rules:
+		EndlessShopBuffs.on_wave_started(self)
 	endless_next_batch = 0
 	endless_batch_at = time
 	endless_current_waves = Content.build_endless_wave_group(level, endless_wave, rng, factor("early"))
@@ -2405,6 +2697,7 @@ func _start_endless_wave() -> void:
 
 
 func _queue_endless_batch() -> void:
+	_empty_batch_due_at = -1.0
 	var wave: Dictionary = endless_current_waves[endless_next_batch]
 	var wave_no: int = wave_index
 	_note_lantern_major_wave(wave_no)
@@ -2441,6 +2734,8 @@ func _complete_endless_wave() -> void:
 
 func _finish_endless_boss() -> void:
 	endless_boss_kills += 1
+	if _desktop_rules:
+		endless_shop.rush_wave_uses = 0
 	lantern_wave_saves = 0
 	boss = null
 	endless_rest_until = time + 8.0
@@ -2456,6 +2751,7 @@ func _finish_endless_boss() -> void:
 			plant.mortar_active_ready_at -= maxf(0.0, plant.mortar_active_ready_at - time) * 0.5
 	unique_skill_ready_at -= maxf(0.0, unique_skill_ready_at - time) * 0.5
 	additions.bloom_skill_ready_at -= maxf(0.0, additions.bloom_skill_ready_at - time) * 0.5
+	open_endless_shop()
 
 
 func _update_endless_waves() -> void:
@@ -2472,8 +2768,10 @@ func _update_endless_waves() -> void:
 		if time < endless_rest_until:
 			return
 		_start_endless_wave()
-	if endless_next_batch < Content.WAVES_PER_GROUP and time >= endless_batch_at:
+	var batch_ready := time + 0.000001 >= _empty_batch_due_at if _empty_batch_due_at >= 0.0 else time >= endless_batch_at
+	if endless_next_batch < Content.WAVES_PER_GROUP and batch_ready:
 		_queue_endless_batch()
+		batch_ready = false
 	_release_queued_zombies()
 	if endless_next_batch < Content.WAVES_PER_GROUP or not spawn_queue.is_empty() or not pending_spawns.is_empty():
 		return
@@ -2486,7 +2784,7 @@ func _update_endless_waves() -> void:
 			endless_boss_waiting = false
 			var round_no := int(endless_wave / 4.0)
 			begin_boss(Content.endless_boss(level, round_no), wave_index, true, true, round_no)
-	elif live <= 2 or time >= endless_batch_at:
+	elif (not _desktop_rules and live <= 2) or batch_ready:
 		_complete_endless_wave()
 		_start_endless_wave()
 		_queue_endless_batch()
@@ -2786,15 +3084,16 @@ func apply_shot_blast(shot: Shot, victim: Zombie) -> void:
 	if shot.blast <= 0.0 and shot.torch_splash_ratio <= 0.0 and shot.firework_radius <= 0.0:
 		return
 	var touched = false
+	var splash_sight := bool(shot.payload.get("sight", false)) or bool(shot.payload.get("true_sight", false))
 	for z in zombies:
 		if not enemy_target(z) or z == victim:
 			continue
 		var distance = z.pos.distance_to(victim.pos)
 		if shot.firework_radius > 0.0 and distance <= shot.firework_radius:
-			damage_zombie(z, shot.damage * shot.firework_splash, false, false, String(shot.src), "", false, "area", shot.owner_uid)
+			damage_zombie(z, shot.damage * shot.firework_splash, false, false, String(shot.src), "", false, "area", shot.owner_uid, splash_sight)
 			touched = true
 		if shot.torch_splash_ratio > 0.0 and distance <= shot.torch_splash_radius:
-			damage_zombie(z, shot.damage * shot.torch_splash_ratio, false, false, String(shot.src), "", false, "area", shot.owner_uid)
+			damage_zombie(z, shot.damage * shot.torch_splash_ratio, false, false, String(shot.src), "", false, "area", shot.owner_uid, splash_sight)
 			touched = true
 		if shot.blast <= 0.0 or distance > shot.blast:
 			continue
@@ -2808,6 +3107,8 @@ func apply_shot_blast(shot: Shot, victim: Zombie) -> void:
 
 # ── 主循环 ──────────────────────────────────────────────────────────────────
 func tick(dt: float) -> void:
+	if endless_shop_open():
+		return
 	for card in cards:
 		if no_cooldown:
 			card["cd"] = 0.0
@@ -2831,6 +3132,10 @@ func tick(dt: float) -> void:
 	_update_craters()
 	update_economy(dt)
 	update_waves()
+	if endless_shop_open():
+		return
+	if _desktop_rules and endless_active:
+		EndlessShopBuffs.tick(self, dt)
 	update_plants(dt)
 	update_zombies(dt)
 	update_grounds(dt)
@@ -2848,6 +3153,9 @@ func tick(dt: float) -> void:
 	if not endless_active:
 		note_wave_peak()
 	_cleanup()
+	# 这一帧的攻击和召唤都结算过后，从真正清场的时刻开始计时。
+	if _empty_batch_due_at < 0.0:
+		_track_empty_batch()
 	if tutorial != null:
 		update_tutorial(dt)
 	elif is_cleared() and on_win.is_valid():
@@ -2913,9 +3221,14 @@ func note_wave_peak() -> void:
 func battle_summary() -> Dictionary:
 	var top_type = ""
 	var top_damage = 0.0
-	for key in damage_by_type:
-		if float(damage_by_type[key]) > top_damage:
-			top_damage = float(damage_by_type[key])
+	var damage_totals := damage_by_type
+	if _desktop_rules and recap.complete:
+		damage_totals = {}
+		for plant in recap.plants.values():
+			damage_totals[plant.type] = float(damage_totals.get(plant.type, 0.0)) + float(plant.damage)
+	for key in damage_totals:
+		if float(damage_totals[key]) > top_damage:
+			top_damage = float(damage_totals[key])
 			top_type = String(key)
 	# 「最险」不等于「最多」：一个贴到门神的高阶恶客，比十个远处的小鬼紧急。
 	# 分数 = 数量 + 贴门程度 + 倒下的草木 + 门神出手，四项里谁响听谁的。
@@ -2962,6 +3275,11 @@ func battle_summary() -> Dictionary:
 	}
 
 
+func battle_recap(final_row: int) -> Dictionary:
+	var boss_encounters := boss_history.size() + endless_boss_kills + int(boss != null and not boss.alive())
+	return recap.report(final_row, boss_encounters)
+
+
 func active_zombies() -> int:
 	var count = 0
 	for z in zombies:
@@ -2986,6 +3304,7 @@ func update_plants(dt: float) -> void:
 	if not fox_link_pulses.is_empty():
 		fox_link_pulses = fox_link_pulses.filter(func(pulse): return pulse.until > time)
 	var wish_clock_running := not (endless_active and time < endless_rest_until)
+	var cable_half_speed := ShopTerrain.active(self, "sky_cloud_cable") and lantern_realm_tier < 2
 	for encounter in active_bosses():
 		if encounter.state == "intro":
 			wish_clock_running = false
@@ -2993,6 +3312,7 @@ func update_plants(dt: float) -> void:
 	for plant: Plant in plants:
 		if plant.dead:
 			continue
+		plant.shop_cloud_attack_scale = .5 if cable_half_speed and not chapter.deck_exposed(plant) else 1.0
 		if plant.type == "ultimate-cat":
 			fox.step_plant(plant, dt)
 		if _unprotected_in_tide(plant):
@@ -3013,6 +3333,8 @@ func update_plants(dt: float) -> void:
 		if plant.cheer_t>0:
 			plant.cheer_t=maxf(0,plant.cheer_t-dt)
 			if plant.cheer_t<=0:plant.cheer=0
+		if plant.type == "ultimate-ember" and plant.ember_ready_at >= 0.0:
+			_guard_ember_shell(plant)
 		if plant.sealed_until > time or plant.sleep_until > time:
 			if plant.skill_shots_left>0:plant.skill_next_shot_at=time+.02
 			if plant.mortar_burst_left>0:plant.mortar_burst_at=time+.25
@@ -3057,6 +3379,10 @@ func update_plants(dt: float) -> void:
 			_update_ruin_cap(plant, dt)
 		elif plant.type == "ultimate-shooter":
 			_update_ultimate_shooter(plant, dt)
+		elif plant.type == "ultimate-ember":
+			_update_ultimate_ember(plant, dt)
+		elif plant.type == "ultimate-mortar":
+			_update_ultimate_mortar(plant, dt)
 		elif def.has("shot"):
 			_update_shooter(plant, dt)
 		elif def.has("pulse"):
@@ -3117,7 +3443,7 @@ func _update_ruin_cap(plant: Plant, dt: float) -> void:
 	_create_crater(plant.col, plant.row)
 	for z in zombies:
 		if enemy_target(z) and absi(z.row - plant.row) <= reach and absf(z.pos.x - plant.pos.x) < (reach + 0.5) * Geo.CELL_W:
-			damage_zombie(z, float(spec.damage) * plant.damage_multiplier(), false, false, plant.type)
+			_damage_from_plant_for_recap(plant, z, float(spec.damage) * plant.damage_multiplier())
 	for row in range(maxi(0, plant.row - reach), mini(rows, plant.row + reach + 1)):
 		ring(Vector2(plant.pos.x, row_y(row)), Color("#d0a1cf"), (reach + 0.5) * Geo.CELL_W, 0.55)
 	spark(plant.pos, Color("#b086bd"), 42, 2.1)
@@ -3307,15 +3633,402 @@ func _update_ember(plant: Plant, dt: float) -> void:
 
 func _ember_reclaim(owner_uid: String) -> void:
 	for plant in plants:
-		if plant.uid != owner_uid or plant.dead or plant.type != "ember-cicada" or plant.tier(2) < 3:
+		if plant.uid != owner_uid or plant.dead:
 			continue
-		var fx: Dictionary = Upgrades.EFFECTS[plant.type]
-		plant.ember_ammo = mini(int(fx.ammo[plant.tier(2)]), plant.ember_ammo + 1)
-		if plant.ember_ready_at >= 0.0:
-			plant.ember_ready_at = -1.0
-			plant.ember_reloaded_at = time
-		plant.ember_quick_pending = true
+		if plant.type == "ember-cicada" and plant.tier(2) >= 3:
+			var fx: Dictionary = Upgrades.EFFECTS[plant.type]
+			plant.ember_ammo = mini(int(fx.ammo[plant.tier(2)]), plant.ember_ammo + 1)
+			if plant.ember_ready_at >= 0.0:
+				plant.ember_ready_at = -1.0
+				plant.ember_reloaded_at = time
+			plant.ember_quick_pending = true
+			return
+		if plant.type == "ultimate-ember":
+			if time < plant.ember_reclaim_cd_at:
+				return
+			plant.ember_reclaim_cd_at = time + 0.12
+			var cap := UltimateRules.ember_ammo_cap(plant.ultimate_power)
+			plant.ember_ammo = mini(cap, plant.ember_ammo + 1)
+			if plant.ember_ready_at >= 0.0:
+				var since_reload: float = time - float(plant.ember_reload_at)
+				plant.ember_ready_at = -1.0
+				plant.ember_reloaded_at = time
+				_cleanse_ember_plant(plant)
+				plant.ember_quick_pending = true
+				if since_reload >= 0.2:
+					_ember_molt_blast(plant)
+				sfx("cicada_reload")
+			return
+
+
+func _guard_ember_shell(plant: Plant) -> void:
+	plant.sleep_until = 0.0
+	plant.sealed_until = 0.0
+
+
+func _cleanse_ember_plant(plant: Plant) -> void:
+	plant.penalties.clear()
+	plant.damage_penalty = 0.0
+	plant.haste_penalty = 0.0
+	_guard_ember_shell(plant)
+
+
+func _apply_ember_reveal(guest: Zombie, tier: int, power: int, owner_uid: String) -> void:
+	if guest == null:
 		return
+	var group: Array = fox.matching_proxies(guest) if guest.boss_role == "body" else [guest]
+	for item: Zombie in group:
+		if item == null:
+			continue
+		item.revealed_tier = maxi(item.revealed_tier, tier)
+		if tier >= 4:
+			item.revealed_power = maxi(item.revealed_power, power)
+			if not owner_uid.is_empty():
+				item.revealed_owner_uid = owner_uid
+
+
+func _pick_ember_targets(plant: Plant, count: int) -> Array[Zombie]:
+	var scored: Array = []
+	var seen_boss := {}
+	for z in zombies:
+		if not enemy_target(z):
+			continue
+		if z.boss_role == "body":
+			var slot := int(z.boss_meta.get("encounter_slot", 0))
+			var existing = seen_boss.get(slot)
+			if existing != null and absf(z.pos.y - plant.pos.y) >= absf(existing.pos.y - plant.pos.y):
+				continue
+			seen_boss[slot] = z
+	var candidates: Array[Zombie] = []
+	for z in zombies:
+		if not enemy_target(z):
+			continue
+		if z.boss_role == "body":
+			var slot := int(z.boss_meta.get("encounter_slot", 0))
+			if seen_boss.get(slot) != z:
+				continue
+		candidates.append(z)
+	if candidates.is_empty():
+		return []
+	for z in candidates:
+		var bucket := 0
+		if z.boss_role != "body":
+			var high_threat := z.armor > 0.0 or z.type in [
+				"artisan", "dreambell", "shield-envoy", "incense-thief",
+				"matchmaker", "tamer", "reed-shot", "curtain-effigy",
+				"sky-ferry", "sky-wick", "lantern-judge",
+			]
+			bucket = 2 if high_threat else 1
+		scored.append({"z": z, "bucket": bucket, "x": z.pos.x})
+	scored.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if int(a.bucket) != int(b.bucket):
+			return int(a.bucket) > int(b.bucket)
+		return float(a.x) < float(b.x)
+	)
+	var out: Array[Zombie] = []
+	for i in count:
+		out.append(scored[i % scored.size()].z)
+	return out
+
+
+func _ember_molt_blast(plant: Plant) -> void:
+	var center_guest: Zombie = _mortar_aim_ultimate(plant, 1.6 * Geo.CELL_W)
+	if center_guest == null:
+		return
+	var center := center_guest.pos
+	var prev_token := ""
+	if boss != null:
+		prev_token = String(boss.damage_token)
+		boss.damage_token = "ember-molt:%s:%.6f" % [plant.uid, time]
+	var dmg := float(UltimateRules.ember_molt_damage(plant.ultimate_power)) * plant.damage_multiplier()
+	var burn_dps := float(UltimateRules.ember_burn_dps(plant.ultimate_power))
+	for z in zombies.duplicate():
+		if not enemy_target(z) or z.pos.distance_to(center) > 1.6 * Geo.CELL_W:
+			continue
+		_apply_ember_reveal(z, 4, plant.ultimate_power, plant.uid)
+		apply_slow(z, 2.5, 0.40, "ultimate-ember")
+		apply_burn(z, 4.0, burn_dps, "ultimate-ember", plant.uid)
+		damage_zombie(z, dmg, false, false, "ultimate-ember", "ash_ember_molt", false, "area", plant.uid, true)
+	if boss != null:
+		boss.damage_token = prev_token
+	magic_effect("ember-molt", center, 210.0, 0.72)
+	shake = maxf(shake, 4.0)
+	sfx("firework")
+
+
+func _resolve_ember_daybreak(plant: Plant) -> void:
+	plant.ember_overdrive_until = time + 6.0
+	plant.skill_effect_until = time + 6.0
+	var dmg := float(UltimateRules.ember_flare_damage(plant.ultimate_power)) * plant.damage_multiplier()
+	var burn_dps := float(UltimateRules.ember_burn_dps(plant.ultimate_power))
+	var seen_boss_slots := {}
+	for z in zombies.duplicate():
+		if not enemy_target(z):
+			continue
+		var slot := int(z.boss_meta.get("encounter_slot", 0)) if z.boss_role == "body" else 0
+		if slot > 0 and seen_boss_slots.has(slot):
+			continue
+		if slot > 0:
+			seen_boss_slots[slot] = true
+		_apply_ember_reveal(z, 4, plant.ultimate_power, plant.uid)
+		apply_burn(z, 4.0, burn_dps, "ultimate-ember", plant.uid)
+		z.silence_until = maxf(z.silence_until, time + 5.0)
+		apply_stun(z, 1.25 if z.is_large() else 2.5)
+		var prev_token := ""
+		if z.boss_role == "body" and boss != null:
+			prev_token = String(boss.damage_token)
+			boss.damage_token = "ember-daybreak:%s:%d:%.6f" % [plant.uid, slot, time]
+		damage_zombie(z, dmg, false, false, "ultimate-ember", "ash_ember_daybreak", true, "area", plant.uid, true)
+		if z.boss_role == "body" and boss != null:
+			boss.damage_token = prev_token
+		magic_effect("ember-flare-stun", z.pos, 118.0, 1.4)
+	magic_effect("ember-flare-burst", Vector2(800.0, 170.0), 620.0, 0.95)
+	shake = maxf(shake, 9.0)
+	sfx("capstone")
+
+
+func _update_ultimate_ember(plant: Plant, dt: float) -> void:
+	if plant.ember_flare_at >= 0.0 and time >= plant.ember_flare_at:
+		plant.ember_flare_at = -1.0
+		_resolve_ember_daybreak(plant)
+	var overdrive := time < plant.ember_overdrive_until
+	var base_int := 0.30 if overdrive else (0.25 if plant.ember_quick_pending else 0.45)
+	var interval := maxf(0.15, base_int / maxf(0.01, plant.attack_rate()))
+	if plant.ember_ready_at >= 0.0:
+		if time < plant.ember_ready_at:
+			return
+		plant.ember_ready_at = -1.0
+		plant.ember_reloaded_at = time
+		plant.ember_ammo = UltimateRules.ember_ammo_cap(plant.ultimate_power)
+		_cleanse_ember_plant(plant)
+		_ember_molt_blast(plant)
+		plant.timer = interval
+		sfx("cicada_reload")
+	plant.timer = minf(interval, plant.timer + dt)
+	if plant.timer < interval:
+		return
+	var volley_count := 3 if overdrive else 2
+	var targets := _pick_ember_targets(plant, volley_count)
+	if targets.is_empty():
+		return
+	var raw_dmg := float(UltimateRules.ember_hit_damage(plant.ultimate_power))
+	var burn_dps := float(UltimateRules.ember_burn_dps(plant.ultimate_power))
+	var cap := UltimateRules.ember_ammo_cap(plant.ultimate_power)
+	if plant.ember_ammo <= 0 and not overdrive:
+		plant.ember_ammo = cap
+	for target in targets:
+		var shot := Shot.new()
+		shot.kind = "homing"
+		shot.look = "ember-ult"
+		shot.start = plant.pos + Vector2(18, -32)
+		shot.pos = shot.start
+		shot.row = plant.row
+		shot.target = target
+		shot.speed = 640.0
+		shot.retarget = 2
+		shot.firework_radius = 0.85 * Geo.CELL_W
+		shot.firework_splash = 1.0
+		shot.blast = 0.85 * Geo.CELL_W
+		shot.burn = burn_dps
+		shot.burn_duration = 4.0
+		shot.payload = {
+			"revealed": 4,
+			"revealed_power": plant.ultimate_power,
+			"true_sight": true,
+			"ignited_bonus": 0.20,
+			"air": true,
+		}
+		_prepare_shot(shot, plant, raw_dmg)
+		shots.append(shot)
+	plant.action_at = time
+	plant.timer = 0.0
+	plant.ember_quick_pending = false
+	if not overdrive:
+		plant.ember_ammo -= 1
+		if plant.ember_ammo <= 0:
+			plant.ember_reload_at = time
+			plant.ember_ready_at = time + 2.0
+			_cleanse_ember_plant(plant)
+			_ember_molt_blast(plant)
+	sfx("cicada_shot")
+
+
+func _mortar_aim_ultimate(plant: Plant, radius: float, mega: bool = false) -> Zombie:
+	var all_targets: Array[Zombie] = []
+	for z in zombies:
+		if enemy_target(z):
+			all_targets.append(z)
+	if all_targets.is_empty():
+		return null
+	var centers: Array[Zombie] = []
+	if not mega:
+		for z in all_targets:
+			if z.pos.x <= Geo.BOARD_X + 2.5 * Geo.CELL_W:
+				centers.append(z)
+	if centers.is_empty():
+		centers = all_targets
+	var locked_zones: Array = []
+	for shot in shots:
+		if not shot.dead and shot.kind == "mortar" and bool(shot.payload.get("locked", false)) and shot.src == "ultimate-mortar":
+			locked_zones.append({
+				"pos": Vector2(shot.tx, shot.ty + 14.0),
+				"r2": float(shot.payload.get("radius", Geo.CELL_W)) * float(shot.payload.get("radius", Geo.CELL_W)),
+				"dmg": float(shot.damage),
+			})
+	var r2 := radius * radius
+	var best: Zombie = null
+	var best_score := -1.0
+	for center in centers:
+		var score := 0.0
+		var seen_boss := {}
+		for other in all_targets:
+			if center.pos.distance_squared_to(other.pos) > r2:
+				continue
+			if other.boss_role == "body":
+				var slot := int(other.boss_meta.get("encounter_slot", 0))
+				if seen_boss.has(slot):
+					continue
+				seen_boss[slot] = true
+				score += 3.0
+				continue
+			var incoming := 0.0
+			for lz in locked_zones:
+				if other.pos.distance_squared_to(lz.pos) <= float(lz.r2):
+					incoming += float(lz.dmg)
+			var remaining := (other.hp + other.armor) - incoming
+			var weight := 0.05
+			if remaining > 0.0:
+				var heavy_guest := other.is_large() or other.armor > 0.0 or other.type in [
+					"artisan", "dreambell", "shield-envoy", "incense-thief",
+					"matchmaker", "tamer", "reed-shot", "curtain-effigy",
+					"sky-ferry", "sky-wick", "lantern-judge",
+				]
+				weight = 1.5 if heavy_guest else 1.0
+			if other.pos.x <= Geo.BOARD_X + 2.5 * Geo.CELL_W:
+				weight += 2.0
+			score += weight
+		if score > best_score or (is_equal_approx(score, best_score) and best != null and center.pos.x < best.pos.x):
+			best_score = score
+			best = center
+	return best
+
+
+func _launch_ultimate_mortar_shell(plant: Plant, heavy: bool, mega: bool) -> void:
+	var radius_cells := 2.5 if mega else (1.6 if heavy else 1.4)
+	var radius := radius_cells * Geo.CELL_W
+	var aim_target := _mortar_aim_ultimate(plant, radius, mega)
+	var aim: Vector2 = aim_target.pos if aim_target != null else Vector2(plant.mortar_burst_aim)
+	if aim == Vector2.ZERO:
+		aim = Vector2(Geo.BOARD_X + Geo.CELL_W * 6.5, plant.pos.y)
+	else:
+		plant.mortar_burst_aim = aim
+	var shot := Shot.new()
+	shot.kind = "mortar"
+	shot.look = "mortar-ult-mega" if mega else ("mortar-ult-heavy" if heavy else "mortar-ult")
+	shot.start = plant.pos + Vector2(0, -64)
+	shot.pos = shot.start
+	shot.row = plant.row
+	shot.tx = aim.x
+	shot.ty = aim.y - 14.0
+	shot.flight = 1.25 if mega else (1.00 if heavy else 1.15)
+	var frag_raw := float(UltimateRules.mortar_frag_damage(plant.ultimate_power)) * (1.5 if heavy else 1.0)
+	shot.payload = {
+		"ash": true,
+		"mortar": true,
+		"ult_mortar": true,
+		"parallel": true,
+		"sight": true,
+		"air": true,
+		"ascend_time": 0.35,
+		"lock_lead": 0.45 if mega else 0.25,
+		"radius": radius,
+		"solo_focus": (not heavy and not mega),
+		"frag_count": 0 if mega else (16 if heavy else 12),
+		"frag_pierce": 2 if heavy else 1,
+		"frag_damage": frag_raw * plant.damage_multiplier(),
+		"frag_base": frag_raw * (1.0 - plant.damage_penalty),
+		"knock": 0.45 if mega else 0.25,
+		"zone_life": 6.0 if mega else 2.5,
+		"zone_radius": (2.2 if mega else 1.3) * Geo.CELL_W,
+		"zone_damage": float(UltimateRules.mortar_zone_tick_damage(plant.ultimate_power)) * (2.0 if mega else 1.0) * plant.damage_multiplier(),
+		"zone_slow": 0.40 if mega else 0.30,
+		"zone_haste_pen": 0.30 if mega else 0.25,
+		"mega": mega,
+		"heavy": heavy,
+	}
+	var shell_dmg := float(UltimateRules.mortar_mega_damage(plant.ultimate_power) if mega else (UltimateRules.mortar_heavy_damage(plant.ultimate_power) if heavy else UltimateRules.mortar_shell_damage(plant.ultimate_power)))
+	_prepare_shot(shot, plant, shell_dmg)
+	shots.append(shot)
+	plant.action_at = time
+	plant.recoil = 1.0
+	magic_effect("v055-mortar-muzzle", plant.pos + Vector2(0, -64), 170.0 if (heavy or mega) else 135.0, 0.45)
+	sfx("mortar_launch")
+
+
+func _update_ultimate_mortar(plant: Plant, dt: float) -> void:
+	if plant.mortar_mega_at >= 0.0 and time + 0.00001 >= plant.mortar_mega_at:
+		plant.mortar_mega_at = -1.0
+		_launch_ultimate_mortar_shell(plant, true, true)
+		return
+	if plant.mortar_salvo_left > 0:
+		while plant.mortar_salvo_left > 0 and time + 0.00001 >= plant.mortar_salvo_at:
+			_launch_ultimate_mortar_shell(plant, plant.mortar_salvo_heavy, false)
+			plant.mortar_salvo_left -= 1
+			if plant.mortar_salvo_heavy:
+				plant.mortar_salvo_at += 0.15
+				if plant.mortar_salvo_left == 0:
+					plant.mortar_mega_at = time + 0.35
+			else:
+				plant.mortar_salvo_at += 0.30
+		return
+	var interval := 3.6 / maxf(0.01, plant.attack_rate())
+	plant.timer = minf(interval, plant.timer + dt)
+	plant.charge = plant.timer / interval
+	if plant.timer < interval:
+		return
+	var target := _mortar_aim_ultimate(plant, 1.4 * Geo.CELL_W, false)
+	if target == null:
+		return
+	plant.timer = 0.0
+	plant.mortar_burst_aim = target.pos
+	_launch_ultimate_mortar_shell(plant, false, false)
+	plant.mortar_salvo_heavy = false
+	plant.mortar_salvo_left = 2
+	plant.mortar_salvo_at = time + 0.30
+
+
+func _spawn_mortar_scorch_ground(center: Vector2, shot: Shot) -> void:
+	var zone_life := float(shot.payload.get("zone_life", 2.5))
+	var zone_radius := float(shot.payload.get("zone_radius", 1.3 * Geo.CELL_W))
+	var zone_damage := float(shot.payload.get("zone_damage", 45.0))
+	var zone_slow := float(shot.payload.get("zone_slow", 0.30))
+	var zone_haste := float(shot.payload.get("zone_haste_pen", 0.25))
+	var merge_r2 := (0.9 * Geo.CELL_W) * (0.9 * Geo.CELL_W)
+	var scorch_count := 0
+	var oldest_idx := -1
+	for i in grounds.size():
+		var g: Dictionary = grounds[i]
+		if String(g.get("kind", "")) != "mortar_scorch":
+			continue
+		if scorch_count == 0:
+			oldest_idx = i
+		scorch_count += 1
+		if String(g.get("owner_uid", "")) == shot.owner_uid and Vector2(g["pos"]).distance_squared_to(center) <= merge_r2:
+			g["life"] = maxf(float(g["life"]), zone_life)
+			g["damage"] = maxf(float(g["damage"]), zone_damage)
+			g["radius"] = maxf(float(g["radius"]), zone_radius)
+			g["slow"] = maxf(float(g["slow"]), zone_slow)
+			g["haste_pen"] = maxf(float(g.get("haste_pen", 0.0)), zone_haste)
+			g["pos"] = Vector2(g["pos"]).lerp(center, 0.35)
+			return
+	if scorch_count >= 8 and oldest_idx >= 0:
+		grounds.remove_at(oldest_idx)
+	add_ground("mortar_scorch", center, zone_radius, zone_life, zone_damage, 0.5, zone_slow, 0.6, "ultimate-mortar", {
+		"owner_uid": shot.owner_uid,
+		"true_sight": true,
+		"haste_pen": zone_haste,
+		"haste_source": "ultimate-mortar",
+	})
 
 
 func lantern_value(plant: Plant) -> int:
@@ -3355,6 +4068,10 @@ func _update_producer(plant: Plant, dt: float) -> void:
 			"landed": true, "life": 9.0, "value": value,
 			"phase": rng.randf() * TAU, "dead": false, "auto_t": 0.0,
 		})
+		if tutorial != null and tutorial_lesson == 4 and tutorial_step() == "wish" and tutorial.orb.is_empty():
+			tutorial.orb = orbs.back()
+			tutorial.orb.life = 999999.0
+			tutorial.orb.tutorial = true
 		# 火树（2-3）：每次产出香火顺手甩出一枚灯焰
 		var ember = float(Upgrades.EFFECTS["lantern"]["produce_shot"][plant.tier(2)])
 		if ember > 0.0 and chapter.deck_exposed(plant):
@@ -3401,33 +4118,52 @@ func _update_ultimate_shooter(plant: Plant, dt: float) -> void:
 	if not plant.burst.is_empty():
 		plant.burst.next_in -= dt
 		while not plant.burst.is_empty() and float(plant.burst.next_in) <= 0.000001:
-			_fire_siming_triplet(plant)
+			_fire_siming_step(plant)
 	if plant.timer + 0.000001 < interval:
 		return
 	if not _siming_has_target(plant):
 		plant.timer = minf(plant.timer, interval)
 		return
 	while not plant.burst.is_empty():
-		_fire_siming_triplet(plant)
+		_fire_siming_step(plant)
 	plant.timer = clampf(plant.timer - interval, 0.0, interval)
 	plant.ult_attack_count += 1
 	plant.ult_burst_step = 0
 	var step_time := minf(0.025, interval * 0.65 / 15.0)
-	plant.burst = {"next_in": 0.0, "step_time": step_time, "angle": deg_to_rad(22.5 if plant.ult_diag_flip else 45.0)}
-	plant.ult_diag_flip = not plant.ult_diag_flip
+	plant.burst = {"next_in": 0.0, "step_time": step_time}
+	if OS.has_feature("mobile") or "--mobile" in OS.get_cmdline_user_args():
+		plant.burst.angle = deg_to_rad(22.5 if plant.ult_diag_flip else 45.0)
+		plant.ult_diag_flip = not plant.ult_diag_flip
+	else:
+		plant.burst.directions = _pick_siming_directions()
 	plant.action_at = time
-	_fire_siming_triplet(plant)
+	_fire_siming_step(plant)
 	if plant.ult_attack_count % 4 == 0:
 		_fire_siming_homing(plant)
 	sfx("sign_shot")
 
 
-func _fire_siming_triplet(plant: Plant) -> void:
+func _pick_siming_directions() -> Array:
+	var weights := PackedFloat32Array(SIMING_DIRECTION_WEIGHTS)
+	var directions: Array = []
+	for i in 4:
+		var index := rng.rand_weighted(weights)
+		directions.append(SIMING_DIRECTIONS[index])
+		weights[index] = 0.0
+	return directions
+
+
+func _fire_siming_step(plant: Plant) -> void:
 	var damage := float(UltimateRules.base_damage(plant.ultimate_power))
-	var angle := float(plant.burst.angle)
 	_siming_shot(plant, "pea", 0.0, damage, 2)
-	_siming_shot(plant, "drift", -angle, damage, 2)
-	_siming_shot(plant, "drift", angle, damage, 2)
+	if plant.burst.has("directions"):
+		for degrees in plant.burst.directions:
+			_siming_shot(plant, "drift", deg_to_rad(float(degrees)), damage, 2)
+	else:
+		# 已写入旧档的连发按当时选定的方向打完。
+		var angle := float(plant.burst.angle)
+		_siming_shot(plant, "drift", -angle, damage, 2)
+		_siming_shot(plant, "drift", angle, damage, 2)
 	plant.recoil = 1.0
 	plant.ult_burst_step += 1
 	if plant.ult_burst_step == 16:
@@ -3834,6 +4570,9 @@ func add_ground(kind: String, pos: Vector2, radius: float, life: float, damage: 
 		"trip_slow": float(extras.get("trip_slow", 0.0)),
 		"trip_slow_duration": float(extras.get("trip_slow_duration", 0.0)),
 		"buff": float(extras.get("buff", 0.0)),
+		"true_sight": bool(extras.get("true_sight", false)),
+		"haste_pen": float(extras.get("haste_pen", 0.0)),
+		"haste_source": String(extras.get("haste_source", "")),
 		"hit": {},
 	})
 	if _updating_shots and kind == "glow":
@@ -3849,10 +4588,14 @@ func update_grounds(_dt: float) -> void:
 			continue
 		# 地效是一圈，不是一列：按平面距离算，免得火盆边上的一小团火烧穿整片夜市
 		var pool: Array = []
+		var scorch := String(g.get("kind", "")) == "mortar_scorch"
 		for z in zombies:
 			if not enemy_target(z):
 				continue
-			if Vector2(z.pos.x, z.pos.y - 20.0).distance_to(g["pos"]) > float(g["radius"]):
+			if scorch and _guest_airborne(z):
+				continue
+			var check_pos: Vector2 = z.pos if scorch else Vector2(z.pos.x, z.pos.y - 20.0)
+			if check_pos.distance_to(g["pos"]) > float(g["radius"]):
 				continue
 			pool.append(z)
 		# 每摊同时只结算有限几名，优先离门神近的那几个
@@ -3864,18 +4607,26 @@ func update_grounds(_dt: float) -> void:
 			if time - float(g["hit"].get(String(z.uid), -100000.0)) < float(g["icd"]):
 				continue
 			g["hit"][String(z.uid)] = time
+			var ground_sight := bool(g.get("true_sight", false))
 			if float(g["damage"]) > 0.0:
 				damage_zombie(z, float(g["damage"]), false, false, String(g["src"]), "", false, "",
-					String(g.get("owner_uid", "")), false, false, true)
+					String(g.get("owner_uid", "")), ground_sight, false, true)
 			if float(g["eater_damage"]) > 0.0 and z.eating:
 				damage_zombie(z, float(g["eater_damage"]), false, false, String(g["src"]), "", false, "",
-					String(g.get("owner_uid", "")), false, false, true)
+					String(g.get("owner_uid", "")), ground_sight, false, true)
 			var slow = float(g["slow"])
 			var large_slow = float(g.get("large_slow", -1.0))
 			if z.is_large() and large_slow >= 0.0:
 				slow = large_slow
 			if slow > 0.0:
-				apply_slow(z, float(g["slow_duration"]), slow, String(g.get("src","ground")))
+				if scorch:
+					apply_guest_penalty(z, "speed", slow, float(g["slow_duration"]), String(g.get("src", "ultimate-mortar")))
+				else:
+					apply_slow(z, float(g["slow_duration"]), slow, String(g.get("src","ground")))
+			var haste_pen := float(g.get("haste_pen", 0.0))
+			if haste_pen > 0.0:
+				apply_guest_penalty(z, "haste", haste_pen, float(g["slow_duration"]),
+					String(g.get("haste_source", g.get("src", "ground"))))
 			# 绊脚残片：普通直接被绊一下（走公共控制额度），大型只吃减速
 			if float(g["trip"]) > 0.0:
 				if z.is_large():
@@ -3976,7 +4727,7 @@ func _update_censer(plant: Plant, dt: float) -> void:
 		if plant.timer >= float(fx["ash_interval"][3]) / plant.attack_rate():
 			plant.timer = 0.0
 			for z in _censer_targets(plant, float(fx["ash_radius"][3]) * Geo.CELL_W):
-				damage_zombie(z, float(fx["ash_damage"][3]) * plant.damage_multiplier(), false, false, plant.type, "ash_censer")
+				_damage_from_plant_for_recap(plant, z, float(fx["ash_damage"][3]) * plant.damage_multiplier(), "ash_censer")
 		return
 	var effect := censer_effect(plant)
 	if plant.censer_followup_at >= 0.0:
@@ -4167,7 +4918,7 @@ func _try_umbrella_secondary(plant: Plant,fx: Dictionary) -> void:
 	for z in zombies:
 		if not enemy_target(z) or z.is_large() or z.boss_role!="" or z.row!=plant.row:continue
 		if z.pos.x<plant.pos.x-14 or z.pos.x>plant.pos.x+reach:continue
-		kill_zombie(z)
+		_repel_for_recap(z, plant.uid)
 		if plant.tier(3) >= 2:
 			_umbrella_breeze(plant)
 		plant.set(slot, {"busy":true,"t":float(fx.secondary_duration[plant.tier(3)]),
@@ -4271,7 +5022,7 @@ func flytrap_bite(plant: Plant, target: Zombie, fx: Dictionary) -> void:
 		_umbrella_breeze(plant)
 	plant.chew_prey = String(target.def.get("tier", "l"))
 	plant.chew_armor = maxf(0.0, target.armor)
-	kill_zombie(target)
+	_repel_for_recap(target, plant.uid)
 	var speed = float(plant.def["chomp"]["chew_speed"])
 	plant.chew_max = float(plant.def["chomp"]["chew"]) * (1.0 - speed)
 	plant.chew_max *= 1.0 - float(fx["chew_reduction"][plant.tier(1)])
@@ -4360,7 +5111,7 @@ func _update_kelp(plant: Plant) -> void:
 		return
 	plant_action_effect(plant)
 	damage_by_type[plant.type] = float(damage_by_type.get(plant.type, 0.0)) + target.hp + target.armor
-	kill_zombie(target,true,true)
+	_repel_for_recap(target, plant.uid, true)
 	plant.dead = true
 	_record_plant_loss(plant)
 	cells[plant.row][plant.col] = null
@@ -4539,7 +5290,7 @@ func _cat_graze(shot: Shot) -> void:
 func _homing_retarget(shot: Shot) -> Zombie:
 	if shot.retarget == 0:
 		return null
-	if shot.src == "ultimate-shooter":
+	if shot.src in ["ultimate-shooter", "ultimate-ember"]:
 		shot.retarget -= 1
 		var allow_air := _owner_air(shot.owner_uid)
 		var nearest: Zombie
@@ -5281,7 +6032,7 @@ func wall_blast(plant: Plant) -> void:
 	sfx("explode")
 	for z in zombies:
 		if enemy_target(z) and z.pos.distance_to(plant.pos) <= radius:
-			damage_zombie(z, damage * plant.damage_multiplier(), false, false, plant.type, "ash_wall")
+			_damage_from_plant_for_recap(plant, z, damage * plant.damage_multiplier(), "ash_wall")
 	for i in 24:
 		var a = rng.randf() * TAU
 		var sp = 60.0 + rng.randf() * 200.0
@@ -5328,7 +6079,7 @@ func explode(plant: Plant) -> void:
 		if not enemy_target(z):
 			continue
 		if z.pos.distance_to(plant.pos) <= radius:
-			damage_zombie(z, damage, false, false, plant.type)
+			_damage_from_plant_for_recap(plant, z, damage)
 	for i in 30:
 		var a = rng.randf() * TAU
 		var sp = 80.0 + rng.randf() * 260.0
@@ -5368,6 +6119,7 @@ func _eat_target_from(z: Zombie, candidates: Array) -> Plant:
 	for plant: Plant in candidates:
 		if plant.row != z.row or plant.pos.x < first_x or plant.pos.x > last_x: continue
 		if not chapter.deck_exposed(plant) or (plant.type=="squash" and plant.squash_at>=0): continue
+		if z.scene_route_active and ShopTerrain.has_cell(self, "balconies", plant.col, plant.row): continue
 		if plant.is_lily and main_plant_at(plant.col, plant.row) != null: continue
 		if best == null or plant.pos.x > best.pos.x: best=plant
 	return best
@@ -5395,7 +6147,8 @@ func _tick_guest_special(z: Zombie) -> void:
 	elif z.type == "dreambell":
 		var available: Array = []
 		for plant in plants:
-			if not plant.dead and not plant.is_lily and not plant.ash and plant.row == z.row:
+			if not plant.dead and not plant.is_lily and not plant.ash and plant.row == z.row \
+					and not (plant.type == "ultimate-ember" and plant.ember_ready_at >= 0.0):
 				available.append(plant)
 		if not available.is_empty():
 			var target = available[rng.randi_range(0, available.size() - 1)]
@@ -5496,12 +6249,14 @@ func _update_water_pose(z: Zombie, dt: float) -> void:
 
 
 func update_zombies(dt: float) -> void:
+	var lantern_speed := _lantern_enemy_speed_factor() if _desktop_rules else 1.0
 	var fox_duel: bool = fox.prepare_duels()
 	var map := String(level.get("map", ""))
 	var theatre := map == "theatre"
 	var shore_enabled: bool = shore.enabled()
 	var ground_current := shore_enabled and (map == "water" or map == "market")
 	var cavern_gate := shore_enabled and map == "cavern"
+	var fireline := ShopTerrain.active(self, "street_fireline")
 	var water_map: bool = not level.get("water_rows", []).is_empty() or (map == "island" and shore_enabled)
 	var judge_sources: Array = []
 	var bite_lanes: Array[Array] = []
@@ -5527,6 +6282,8 @@ func update_zombies(dt: float) -> void:
 				z.dead = true
 				z.dying = false
 			continue
+		if fireline:
+			ShopTerrain.mark_fireline(self, z)
 		if z.charmed_until > time:
 			fox.step_charmed(z, dt, judge_sources)
 			continue
@@ -5721,7 +6478,7 @@ func update_zombies(dt: float) -> void:
 		z.eat_snd_t = 0.0
 		var slow_mult := (1.0 - float(z.slow_amount)) if z.slow_t > 0.0 else 1.0
 		var rage := _guest_bonus(z, "speed")
-		var step := z.speed * z.endless_speed_mul * slow_mult * rage * dt
+		var step := z.speed * z.endless_speed_mul * slow_mult * rage * lantern_speed * dt
 		if theatre:
 			chapter.try_route(z)
 		if time>=z.silence_until:
@@ -5750,6 +6507,8 @@ func update_zombies(dt: float) -> void:
 		else:
 			var next_x := z.pos.x - step
 			z.pos.x = shore.stop_position(z, next_x) if cavern_gate else next_x
+			if fireline and z.shop_fireline_state == 1 and z.pos.x < ShopTerrain.FIRELINE_X:
+				ShopTerrain.mark_fireline(self, z)
 		if z.scene_route_active:
 			chapter.step_route(z)
 		z.anim += dt * slow_mult * rage
@@ -5865,6 +6624,8 @@ func breach(z: Zombie) -> void:
 		lane_breaches[z.row] = int(lane_breaches[z.row]) + 1
 	var mower: Dictionary = mowers[z.row]
 	if bool(mower["ready"]):
+		if _desktop_rules:
+			recap.intercepts[z.row] += 1
 		mower["ready"] = false
 		mower["triggered"] = true
 		for plant in plants:
@@ -6255,7 +7016,11 @@ func _update_homing(shot: Shot, dt: float) -> void:
 			_star_impact(shot, victim)
 		else:
 			shot.damage=_shot_damage(shot)*_torch_hit_factor(shot)
-			damage_zombie(victim, shot.damage, false, false, String(shot.src), "", false, shot.kind, shot.owner_uid)
+			var ignited_bonus := float(shot.payload.get("ignited_bonus", 0.0))
+			if ignited_bonus > 0.0 and victim.burn_t > 0.0:
+				shot.damage *= 1.0 + ignited_bonus
+			var sight := bool(shot.payload.get("sight", false)) or bool(shot.payload.get("true_sight", false))
+			damage_zombie(victim, shot.damage, false, false, String(shot.src), "", false, shot.kind, shot.owner_uid, sight)
 			_cat_mark(victim, shot)
 			apply_shot_statuses(victim, shot)
 			apply_shot_blast(shot, victim)
@@ -6300,7 +7065,7 @@ func _update_homing(shot: Shot, dt: float) -> void:
 func _shot_has_hit(shot: Shot, z: Zombie) -> bool:
 	if shot.hit_ids.has(z):
 		return true
-	if shot.src == "ultimate-shooter" and z.boss_role == "body":
+	if shot.src in ["ultimate-shooter", "ultimate-mortar"] and z.boss_role == "body":
 		var slot := int(z.boss_meta.get("encounter_slot", 0))
 		for other in shot.hit_ids:
 			if other != null and other.boss_role == "body" and int(other.boss_meta.get("encounter_slot", 0)) == slot:
@@ -6333,13 +7098,17 @@ func _update_drifting(shot: Shot, dt: float) -> void:
 		if shot.torch_pierce_tier == 0 and shot.hit_ids.size() < shot.pierce_factors.size():
 			factor = float(shot.pierce_factors[shot.hit_ids.size()])
 		shot.damage = _shot_damage(shot) * factor
+		var ignited_bonus := float(shot.payload.get("ignited_bonus", 0.0))
+		if ignited_bonus > 0.0 and victim.burn_t > 0.0:
+			shot.damage *= 1.0 + ignited_bonus
 		if shot.look == "star": _star_impact(shot, victim)
 		else:
 			var homing: bool = shot.drift_from_homing or not shot.relay_original.is_empty() \
-				or shot.look in ["homing", "siming-homing"] or shot.src in ["cat", "ember-cicada"]
+				or shot.look in ["homing", "siming-homing"] or shot.src in ["cat", "ember-cicada", "ultimate-ember"]
 			var delivery := "homing" if homing else String(shot.kind)
 			var penetrating := shot.pierce_all or shot.pierce_left > 0
-			damage_zombie(victim, shot.damage, false, not homing and shot.pierce_armor, shot.src, "", false, delivery, shot.owner_uid, false, penetrating)
+			var sight := bool(shot.payload.get("sight", false)) or bool(shot.payload.get("true_sight", false))
+			damage_zombie(victim, shot.damage, false, not homing and shot.pierce_armor, shot.src, "", false, delivery, shot.owner_uid, sight, penetrating)
 			_cat_mark(victim, shot)
 			apply_shot_statuses(victim, shot)
 			apply_shot_blast(shot, victim)
@@ -6614,10 +7383,27 @@ func _star_impact(shot: Shot, victim: Zombie) -> void:
 
 
 # ── 伤害与死亡 ──────────────────────────────────────────────────────────────
+func _damage_from_plant_for_recap(plant: Plant, guest: Zombie, amount: float, key := "") -> void:
+	damage_zombie(guest, amount, false, false, plant.type, key, false, "", "", false,
+		false, false, false, plant.uid)
+
+
+func _repel_for_recap(guest: Zombie, uid: String, ash := false) -> void:
+	if not _desktop_rules:
+		kill_zombie(guest, true, ash)
+		return
+	var before := maxf(0.0, guest.hp) + maxf(0.0, guest.armor)
+	kill_zombie(guest, true, ash, uid)
+	if not guest.alive():
+		var remaining := maxf(0.0, guest.hp) + maxf(0.0, guest.armor) if guest.revive_at >= 0.0 else 0.0
+		record_recap_damage(uid, before - remaining)
+
+
 func damage_zombie(z: Zombie, amount: float, silent: bool = false,
 		pierce_armor: bool = false, source: String = "", event_key: String = "",
 		parallel_armor: bool = false, delivery: String = "", owner_uid: String = "", true_sight: bool = false,
-		penetrating: bool = false, wish_attribution_only: bool = false, allow_charmed: bool = false) -> float:
+		penetrating: bool = false, wish_attribution_only: bool = false, allow_charmed: bool = false,
+		recap_owner_uid: String = "") -> float:
 	if z == null or not z.alive() or (not allow_charmed and z.charmed_until > time):
 		return 0.0
 	var was_linked := z.fox_linked and z.charmed_until <= time
@@ -6627,14 +7413,18 @@ func damage_zombie(z: Zombie, amount: float, silent: bool = false,
 	var before:float=maxf(0,z.hp)+maxf(0,z.armor)
 	# Delayed damage can credit a source while keeping its original airborne and reveal rules.
 	var attack_owner := "" if wish_attribution_only else owner_uid
-	var dealt:=_damage_zombie_impl(z,amount,silent,pierce_armor,source,event_key,parallel_armor or split,delivery,attack_owner,true_sight,split)
+	var credit := owner_uid if recap_owner_uid.is_empty() else recap_owner_uid
+	var dealt:=_damage_zombie_impl(z,amount,silent,pierce_armor,source,event_key,parallel_armor or split,delivery,attack_owner,true_sight,split,credit)
 	if z.boss_role == "body":
 		record_wish_damage(owner_uid, dealt)
+		record_recap_damage(credit, dealt)
 		if was_linked and event_key != "fox_link":
 			fox.relay_damage(z, dealt, event_key)
 	else:
 		var actual := maxf(0.0, before - maxf(0, z.hp) - maxf(0, z.armor))
 		record_wish_damage(owner_uid, actual)
+		if z.boss_role.is_empty():
+			record_recap_damage(credit, actual)
 		if was_linked and event_key != "fox_link":
 			fox.relay_damage(z, actual, event_key)
 		if vital_numbers.mode != "off":
@@ -6642,19 +7432,30 @@ func damage_zombie(z: Zombie, amount: float, silent: bool = false,
 	if dealt>0.0:v072.observe(z,attack_type)
 	return dealt
 
+func record_recap_damage(uid: String, amount: float) -> void:
+	if _desktop_rules and not uid.is_empty() and amount > 0.0:
+		recap.damage(uid, amount)
+
+
 func _damage_zombie_impl(z: Zombie, amount: float, silent: bool = false,
 		pierce_armor: bool = false, source: String = "", event_key: String = "",
-		parallel_armor: bool = false, delivery: String = "", owner_uid: String = "", true_sight: bool = false, split: bool = false) -> float:
+		parallel_armor: bool = false, delivery: String = "", owner_uid: String = "", true_sight: bool = false,
+		split: bool = false, recap_owner_uid: String = "") -> float:
 	if z == null or not z.alive():
 		return 0.0
 	if source=="sky-mortar" and delivery=="homing":event_key="mortar_soul"
 	if _guest_airborne(z) and not _owner_air(owner_uid) and (delivery in ["pea","star","drift"] or (delivery=="" and source in ["bell","censer","lion","dragon","reed-chime","torch"])):
 		return 0.0
-	if source == "ember-cicada" and owner_uid != "":
-		for owner in plants:
-			if owner.uid == owner_uid:
-				z.revealed_tier = maxi(z.revealed_tier, owner.tier(3))
-				break
+	if source in ["ember-cicada", "ultimate-ember"]:
+		var reveal_uid := recap_owner_uid if owner_uid.is_empty() else owner_uid
+		if reveal_uid != "":
+			for owner in plants:
+				if owner.uid == reveal_uid:
+					if source == "ultimate-ember":
+						_apply_ember_reveal(z, 4, owner.ultimate_power, owner.uid)
+					else:
+						z.revealed_tier = maxi(z.revealed_tier, owner.tier(3))
+					break
 	if not true_sight and amount > 0.0 and z.revealed_tier == 0 and not z.eating and z.def.has("miss_chance") and not _guest_exposed(z) and rng.randf() < float(z.def.miss_chance):
 		ring(z.pos + Vector2(0, -25), Color("#7dada5"), 22.0, 0.24)
 		return 0.0
@@ -6712,12 +7513,12 @@ func _damage_zombie_impl(z: Zombie, amount: float, silent: bool = false,
 		if z.armor <= 0.0:
 			z.armor = 0.0
 			defer_break=split
-			if not defer_break:break_armor(z)
+			if not defer_break:break_armor(z, recap_owner_uid)
 	if dealt>0.0 or damage>0.0:last_guest_damage_at=time
 	if damage > 0.0 and z.alive():
 		z.hp -= damage
 		dealt += damage
-	if defer_break and z.hp>0:break_armor(z)
+	if defer_break and z.hp>0:break_armor(z, recap_owner_uid)
 	if z.type=="gong-imp" and not z.phase_switched and z.hp>0 and z.hp<=z.max_hp*.5 and time>=z.silence_until:
 		z.phase_switched=true
 		z.guest_action_at=time
@@ -6734,14 +7535,14 @@ func _damage_zombie_impl(z: Zombie, amount: float, silent: bool = false,
 		z.speed = float(z.def.hurt_speed)
 	if z.hp <= 0.0:
 		var ash_damage:=source in ["bomb","mushroom","kelp","squash","ruin-cap"] or event_key.begins_with("ash_")
-		kill_zombie(z, event_key != "incense_primary",ash_damage)
-		if source == "ember-cicada" and z.revive_at < 0.0:
-			_ember_reclaim(owner_uid)
+		kill_zombie(z, event_key != "incense_primary", ash_damage, recap_owner_uid)
+		if source in ["ember-cicada", "ultimate-ember"] and z.revive_at < 0.0:
+			_ember_reclaim(recap_owner_uid if (source == "ultimate-ember" and owner_uid.is_empty()) else owner_uid)
 	return dealt
 
 
-func break_armor(z: Zombie) -> void:
-	if z.type in ["sky-wick", "sky-ferry"]:_land_sky_wick(z,true)
+func break_armor(z: Zombie, recap_owner_uid: String = "") -> void:
+	if z.type in ["sky-wick", "sky-ferry"]:_land_sky_wick(z, true, recap_owner_uid)
 	if z.type=="oar-barge":_sink_barge(z)
 	if z.max_armor > 0.0:
 		request_hit_stop(0.095)
@@ -6781,14 +7582,39 @@ func break_armor(z: Zombie) -> void:
 				"x": z.pos.x + 23.0, "hp_factor": 1.0, "wave_no": z.wave_no, "sedan_split": true})
 		float_text(z.pos + Vector2(0, -76), "轿子散了！", Color("#ffd0a0"), 17, 1.4)
 		shake = maxf(shake, 6.0)
-		kill_zombie(z)
+		kill_zombie(z, true, false, recap_owner_uid)
 		z.death_dur = 0.22
+	if z.max_armor > 0.0:
+		if not recap_owner_uid.is_empty():
+			for p in plants:
+				if not p.dead and p.uid == recap_owner_uid and p.type == "ultimate-ember":
+					_ember_reclaim(recap_owner_uid)
+					break
+		if z.revealed_tier >= 4 and not z.ember_shattered:
+			z.ember_shattered = true
+			var owner: Plant = null
+			for p in plants:
+				if not p.dead and p.uid == z.revealed_owner_uid and p.type == "ultimate-ember":
+					owner = p
+					break
+			if owner == null:
+				for p in plants:
+					if not p.dead and p.type == "ultimate-ember":
+						owner = p
+						break
+			var mult := owner.damage_multiplier() if owner != null else 1.0
+			var owner_id := owner.uid if owner != null else z.revealed_owner_uid
+			var shatter := minf(900.0, 200.0 + z.max_armor * 0.25) * mult
+			for other in zombies.duplicate():
+				if enemy_target(other) and other.pos.distance_to(z.pos) <= Geo.CELL_W:
+					damage_zombie(other, shatter, false, false, "ultimate-ember", "ember_shatter", false, "area", owner_id, true)
+			magic_effect("ember-shatter", z.pos, 130.0, 0.55)
 
 
-func kill_zombie(z: Zombie, spread_incense: bool = true, ash_damage: bool = false) -> void:
+func kill_zombie(z: Zombie, spread_incense: bool = true, ash_damage: bool = false, recap_owner_uid: String = "") -> void:
 	if not z.alive():
 		return
-	if z.type == "sky-ferry": _release_passenger(z, true)
+	if z.type == "sky-ferry": _release_passenger(z, true, recap_owner_uid)
 	if not z.carrier_uid.is_empty():
 		var carrier := guest_uid(z.carrier_uid)
 		if carrier != null: carrier.passenger_uid = ""
@@ -6830,6 +7656,8 @@ func kill_zombie(z: Zombie, spread_incense: bool = true, ash_damage: bool = fals
 	z.breached = true
 	sfx("zombie_die")
 	kills += 1
+	if _desktop_rules and not recap_owner_uid.is_empty():
+		recap.repel(recap_owner_uid)
 	vital_numbers.defeated(z.pos)
 	_on_guest_defeated(z.row)
 	sfx("kill")
@@ -6927,6 +7755,9 @@ func collect_orb(orb: Dictionary) -> void:
 	if tutorial != null and String(tutorial["step"]) == "collect" and tutorial["orb"] == orb:
 		tutorial["step"] = "plant"
 		tutorial["orb"] = {}
+	elif tutorial != null and tutorial_lesson == 4 and tutorial_step() == "wish" and is_same(tutorial.orb, orb):
+		tutorial.step = "evolve"
+		tutorial.orb = {}
 
 
 func pick_orb(at: Vector2) -> Dictionary:
@@ -7033,7 +7864,7 @@ func tutorial_planting_cell() -> Vector2i:
 
 
 func start_tutorial(lesson: int = 1) -> void:
-	tutorial_lesson = clampi(lesson, 1, 3)
+	tutorial_lesson = clampi(lesson, 1, 4 if _desktop_rules else 3)
 	level = {
 		"id": 0, "day": 1, "day_name": "第一天", "day_sub": "夜市街",
 		"map": "street", "rows": 5, "water_rows": [], "object_cells": [],
@@ -7059,6 +7890,8 @@ func start_tutorial(lesson: int = 1) -> void:
 			_tutorial_start_plants()
 		3:
 			_tutorial_start_housekeeping()
+		4:
+			_tutorial_start_ultimate()
 		_:
 			_tutorial_start_street()
 
@@ -7107,6 +7940,25 @@ func _tutorial_start_housekeeping() -> void:
 		z.max_hp = 99999.0
 		# 走完整条街要十三分钟，玩家在教程里怎么磨蹭都不会被它攻破。
 		z.speed = 2.0
+
+
+func _tutorial_start_ultimate() -> void:
+	level.start_sun = 22000
+	_reset(["lantern"])
+	tutorial.step = "wish"
+	auto_collect = false
+	natural_timer = 999999.0
+	for route in range(1, 4):
+		var lantern := place_free("lantern", 2, route)
+		lantern.upgrades[route] = 3
+		lantern.tutorial_idle = route != 2
+		if route == 2:
+			tutorial.lantern = lantern
+			lantern.wish_a2 = UltimateRules.MIN_PLANT_WISH - 1
+	refresh_plant_buffs()
+	var keeper: Plant = tutorial.lantern
+	keeper.wish_incense_carry = UltimateRules.INCENSE_PER_WISH - lantern_value(keeper)
+	keeper.timer = lantern_interval(keeper) - 2.5
 
 
 func spawn_tutorial_zombie() -> void:
@@ -7177,6 +8029,7 @@ func _finish_tutorial_plant_demo() -> void:
 	if next != "lobber":
 		for guest: Zombie in tutorial.demo_guests:
 			if guest.alive(): guest.dead = true
+	if next != "lobber" or not _desktop_rules:
 		tutorial.demo_guests.clear()
 	if next == "bomb":
 		var cell := cell_pos(TUTORIAL_PLANT_CELLS.bomb.x, TUTORIAL_PLANT_CELLS.bomb.y)
@@ -7184,6 +8037,16 @@ func _finish_tutorial_plant_demo() -> void:
 		_tutorial_guest("tongue", 0, cell.x + 10.0, 100.0)
 		_tutorial_guest("straw", 0, cell.x + 88.0, 100.0)
 	tutorial.step = next
+
+
+func advance_tutorial_plant_demo() -> bool:
+	if not _desktop_rules or tutorial == null or tutorial_lesson != 2 or tutorial_step() != "show":
+		return false
+	if tutorial.demo == "bomb":
+		var cell: Vector2i = TUTORIAL_PLANT_CELLS.bomb
+		kill_plant(main_plant_at(cell.x, cell.y), true)
+	_finish_tutorial_plant_demo()
+	return true
 
 
 func update_tutorial(dt: float) -> void:
@@ -7292,7 +8155,11 @@ func serialize(capture_units := false) -> Dictionary:
 		var lily: Plant = lilies[key]
 		if lily.dead:
 			continue
-		lily_rows.append({"c": lily.col, "r": lily.row, "hp": lily.hp, "ward_spent": lily.ward_spent, "ward_until": lily.ward_until,"ward_ready_at":lily.ward_ready_at})
+		var lily_row := {"c": lily.col, "r": lily.row, "hp": lily.hp, "ward_spent": lily.ward_spent,
+			"ward_until": lily.ward_until, "ward_ready_at": lily.ward_ready_at}
+		if _desktop_rules:
+			lily_row["uid"] = lily.uid
+		lily_rows.append(lily_row)
 	var zombie_rows: Array = []
 	for z in zombies:
 		if z.dead or z.boss_role!="":
@@ -7377,8 +8244,14 @@ func serialize(capture_units := false) -> Dictionary:
 		for key in ENDLESS_FIELDS:
 			var value: Variant = get(key)
 			snapshot[key] = value.duplicate(true) if value is Array or value is Dictionary else value
+		if _desktop_rules:
+			snapshot["endless_shop"] = endless_shop.duplicate(true)
 	for key in LANTERN_FIELDS:
 		snapshot[key] = get(key)
+	if _empty_batch_due_at >= 0.0:
+		snapshot["empty_batch_due_at"] = _empty_batch_due_at
+	if _desktop_rules:
+		snapshot["recap"] = recap.save()
 	return snapshot
 
 
@@ -7411,6 +8284,8 @@ func restore(data: Dictionary) -> void:
 			elif current is int:
 				value = int(value)
 			set(key, value)
+	if _desktop_rules and endless_active:
+		endless_shop.merge(Dictionary(data.get("endless_shop", {})).duplicate(true), true)
 	skill_serial=int(data.get("skill_serial",0));unique_skill_ready_at=float(data.get("unique_skill_ready_at",0));global_silence_until=float(data.get("global_silence_until",0))
 	if data.has("island_seed") and String(lvl.get("map", "")) == "island":
 		island_seed = int(data["island_seed"])
@@ -7418,6 +8293,7 @@ func restore(data: Dictionary) -> void:
 	time = float(data.get("time", 0.0))
 	chapter.restore(Dictionary(data.get("chapter_dynamics", {})))
 	shore.restore(Dictionary(data.get("shore_dynamics", {})), int(data.get("wave_index", 0)))
+	ShopTerrain.sync_permanent(self)
 	additions.restore(Dictionary(data.get("plant_additions_v070",{})))
 	v072.restore(Dictionary(data.get("plant_additions_v072",{})))
 	last_guest_damage_at=float(data.get("last_guest_damage_at",time))
@@ -7438,6 +8314,15 @@ func restore(data: Dictionary) -> void:
 		level["nightmare_factors"]=nightmare_factors.duplicate(true)
 	cheated = bool(data.get("cheated", false))
 	spawn_queue = data.get("spawn_queue", []).duplicate(true)
+	if _desktop_rules and endless_active and int(endless_shop.extra_slots) > 0:
+		var limit := Nightmare.loadout_limit(nightmare_factors) + clampi(int(endless_shop.extra_slots), 0, 2)
+		cards.clear()
+		for id: String in data.get("cards", []):
+			if cards.size() >= limit:
+				break
+			if Content.PLANTS.has(id) and not Content.PLANTS[id].get("is_ultimate", false) \
+					and Nightmare.allows_plant(id, nightmare_factors) and not cards.any(func(card): return card.id == id):
+				cards.append(_new_card(id))
 	var cooldowns: Dictionary = data.get("cooldowns", {})
 	for card in cards:
 		card["cd"] = float(cooldowns.get(card["id"], 0.0))
@@ -7446,6 +8331,8 @@ func restore(data: Dictionary) -> void:
 	for row_data in data.get("lilies", []):
 		var lily = place_free("lily", int(row_data["c"]), int(row_data["r"]))
 		if lily != null:
+			if _desktop_rules:
+				lily.uid = String(row_data.get("uid", lily.uid))
 			lily.hp = float(row_data.get("hp", lily.hp))
 			lily.ward_spent = bool(row_data.get("ward_spent", false))
 			lily.ward_until = float(row_data.get("ward_until", 0.0))
@@ -7541,6 +8428,9 @@ func restore(data: Dictionary) -> void:
 		mowers[i]["active"] = false
 		mowers[i]["x"] = Geo.MOWER_X
 	ruin_craters = Array(data.get("ruin_craters", [])).duplicate(true)
+	if endless_active:
+		ruin_craters = ruin_craters.filter(func(crater):
+			return not ShopTerrain.has_cell(self, "filled_pits", int(crater.c), int(crater.r)))
 	for crater in ruin_craters:
 		tiles[int(crater.r)][int(crater.c)] = {"kind": "pit", "obj": -1, "water": String(crater.base.get("water", ""))}
 	battle_hot = bool(data.get("battle_hot", false))
@@ -7550,9 +8440,14 @@ func restore(data: Dictionary) -> void:
 	rows_planted={}
 	for key in Dictionary(data.get("rows_planted",{})):rows_planted[int(key)]=true
 	lane_breaches=Array(data.get("lane_breaches",lane_breaches))
+	if _desktop_rules:
+		recap.restore(Dictionary(data.get("recap", {})), lane_breaches)
+		for plant in plants:
+			recap.register(plant)
 	bell_death_until=float(data.get("bell_death_until",0.0))
 	special_bosses_completed=int(data.get("special_bosses_completed",0))
 	wave_time_offset=float(data.get("wave_time_offset",0.0));special_rest_until=float(data.get("special_rest_until",0.0))
+	_empty_batch_due_at = float(data.get("empty_batch_due_at", -1.0)) if _desktop_rules else -1.0
 	boss_history=Array(data.get("boss_history",[])).duplicate(true)
 	if not Dictionary(data.get("boss",{})).is_empty():
 		boss=preload("res://scripts/boss_group.gd").new() if Dictionary(data.boss).has("members") else preload("res://scripts/boss_encounter.gd").new()
@@ -7709,6 +8604,8 @@ static func quantized_damage(carry: Dictionary, key: String, amount: float, cont
 
 
 func _create_crater(col: int, row: int) -> void:
+	if ShopTerrain.has_cell(self, "filled_pits", col, row):
+		return
 	var base: Dictionary = tiles[row][col].duplicate(true)
 	if String(base.kind) == "pit":
 		return
@@ -7759,12 +8656,12 @@ func _update_healer(plant: Plant, dt: float) -> void:
 		for target in covered:
 			if not plant_can_attack(target) or target.type=="soul-casket":continue
 			var strength := float(fx.haste[plant.tier(3)])
-			if plant.tier(3) == 3 and (target.type in ["cat","ember-cicada"] or (target.type=="star" and target.tier(3)==3)):
+			if plant.tier(3) == 3 and (target.type in ["cat","ember-cicada","ultimate-ember"] or (target.type=="star" and target.tier(3)==3)):
 				strength = 0.4
 			var previous := target.herbal_haste if target.herbal_until > time else 0.0
 			if strength >= previous:
 				target.herbal_haste = strength
-				target.herbal_damage = .2 if plant.tier(3)==3 and (target.type in ["cat","ember-cicada"] or (target.type=="star" and target.tier(3)==3)) else 0.0
+				target.herbal_damage = .2 if plant.tier(3)==3 and (target.type in ["cat","ember-cicada","ultimate-ember"] or (target.type=="star" and target.tier(3)==3)) else 0.0
 				target.herbal_until = time + 3.5
 				magic_effect("buff-herb", target.pos + Vector2(0, -20), 72.0, 0.7)
 	else:
@@ -7854,7 +8751,7 @@ func can_reach_guest(plant: Plant,z: Zombie) -> bool:
 	if plant.sees_rear and plant_projectile(plant):dx=absf(dx)
 	var dy=absi(z.row-plant.row)
 	match plant.type:
-		"cat","ember-cicada","star","soul-casket","sky-mortar":return true
+		"cat","ember-cicada","ultimate-ember","star","soul-casket","sky-mortar","ultimate-mortar":return true
 		"reed-chime":return dx>=-8 and dx<=Geo.CELL_W*3 and (dy==0 or plant.tier(1)>0)
 		"sky-kite":return dy==0
 		"lobber":return dy==0 and (dx>=-8 or plant.tier(3)>0)
@@ -8098,7 +8995,7 @@ func _try_pickup(carrier: Zombie) -> void:
 		sfx("shell")
 		return
 
-func _release_passenger(carrier: Zombie, broken: bool) -> void:
+func _release_passenger(carrier: Zombie, broken: bool, recap_owner_uid := "") -> void:
 	var guest := guest_uid(carrier.passenger_uid)
 	carrier.passenger_uid = ""
 	if guest == null: return
@@ -8113,7 +9010,7 @@ func _release_passenger(carrier: Zombie, broken: bool) -> void:
 	# A forced landing uses the existing flying-unit rule on impassable scenery.
 	var tile := _guest_tile(guest)
 	if broken and String(tile.kind) in ["obstacle", "object", "blocked", "pit"]:
-		kill_zombie(guest)
+		_repel_for_recap(guest, recap_owner_uid)
 	else:
 		ring(guest.pos, Color("#c5b78c"), 30, .6)
 
@@ -8127,12 +9024,15 @@ func _guest_tile(z: Zombie) -> Dictionary:
 	var col:=floori((z.pos.x-Geo.BOARD_X)/Geo.CELL_W)
 	return tile_at(col,z.row) if col>=0 and col<Geo.COLS else {"kind":"edge"}
 
-func _land_sky_wick(z: Zombie,broken:=false) -> void:
+func _land_sky_wick(z: Zombie, broken := false, recap_owner_uid := "") -> void:
 	if z.flight_landing_at>=0:return
-	if z.type == "sky-ferry": _release_passenger(z, broken)
+	if z.type == "sky-ferry": _release_passenger(z, broken, recap_owner_uid)
 	var tile:=_guest_tile(z)
 	if broken and String(tile.kind) in ["obstacle","object","blocked","pit"]:
-		z.armor=0;z.flight_landing_at=time;kill_zombie(z);return
+		z.armor = 0
+		z.flight_landing_at = time
+		kill_zombie(z, true, false, recap_owner_uid)
+		return
 	z.armor=0;z.flight_landing_at=time;z.flight_water=_zombie_over_water(z);z.flight_broken=broken
 	z.water_entered=z.flight_water;z.water_entry_t=0.0
 	z.guest_action_at=time;z.eating=false
@@ -8179,9 +9079,15 @@ func _step_barge(z: Zombie,dt: float) -> bool:
 		if target!=null:
 			if not z.barge_hit:
 				z.barge_hit=true;z.guest_action_at=time
-				damage_plant(target,300,z);sfx("boss_impact");shake=maxf(shake,3.0)
+				if ShopTerrain.barge_protected(self, target):
+					z.armor = 0.0
+					break_armor(z)
+				else:
+					damage_plant(target,300,z);sfx("boss_impact");shake=maxf(shake,3.0)
 		else:
 			var step: float=z.speed*z.endless_speed_mul*dt*guest_attribute_factor(z,"speed",2.2)
+			if z.row in [1, 3] and z.water_entered and ShopTerrain.active(self, "water_stele"):
+				step *= .75
 			z.pos.x+=step*(1 if z.reverse_t>0 else -1)
 			if z.pos.x<Geo.BREACH_X and not z.breached:breach(z)
 	else:z.barge_hit=false
@@ -8257,6 +9163,8 @@ func _mortar_aim(plant: Plant = null) -> Zombie:
 	return best
 
 func active_skill_status(plant: Plant) -> Dictionary:
+	if plant != null and not plant.dead and plant.type == "ultimate-ember" and plant.ember_ready_at >= 0.0:
+		_guard_ember_shell(plant)
 	var data: Dictionary=Skills.for_plant(plant) if plant!=null else {}
 	var unlocked:=plant!=null and not plant.dead and Skills.unlocked(plant)
 	var exists:=unlocked
@@ -8275,6 +9183,8 @@ func active_skill_status(plant: Plant) -> Dictionary:
 		elif plant.sleep_until>time:reason="草木沉睡，暂不能施放"
 		elif plant.sealed_until>time:reason="草木受封，暂不能施放"
 		elif plant.skill_shots_left>0 or plant.mortar_burst_left>0:reason="技能正在连发"
+		elif plant.type == "ultimate-ember" and plant.ember_flare_at >= 0.0:reason="曜照长夜蓄势中"
+		elif plant.type == "ultimate-mortar" and (plant.mortar_salvo_left > 0 or plant.mortar_mega_at >= 0.0):reason="技能正在连发"
 		elif plant.fox_array_end_at > time:reason="九尾魅阵生效中"
 		elif plant.type == "ultimate-lantern" and is_dawn_active():reason="点亮天明生效中"
 		elif left>0:reason="%s · 还需%d秒"%[data.name,ceili(left)]
@@ -8285,7 +9195,41 @@ func active_skill_status(plant: Plant) -> Dictionary:
 		cooldown = float(UltimateRules.fox_cooldown(plant.ultimate_power))
 	elif plant != null and plant.type == "ultimate-lantern":
 		cooldown = float(UltimateRules.lantern_dawn_cooldown(plant.ultimate_power))
-	return {"exists":exists,"unlocked":unlocked,"ready":exists and reason.is_empty(),"left":left,"cooldown":cooldown,"name":String(data.get("name","")),"id":String(data.get("id","")),"path":int(data.get("path",0)),"unique":bool(data.get("unique",false)),"icon":String(data.get("icon","")),"summary":String(data.get("summary","")),"reason":reason}
+	elif plant != null and plant.type == "ultimate-ember":
+		cooldown = float(UltimateRules.ember_cooldown(plant.ultimate_power))
+	elif plant != null and plant.type == "ultimate-mortar":
+		cooldown = float(UltimateRules.mortar_cooldown(plant.ultimate_power))
+	var rush_cost := 0
+	if exists and _desktop_rules and endless_active and not endless_shop_open() and int(endless_shop.counts.get("cd_rush_pact", 0)) > 0:
+		var rush_left := left
+		if plant.type == "vow-toad" and plant.tier(3) >= 3 and plant.toad_mode == "fire":
+			rush_left = maxf(rush_left, plant.toad_overclock_ready_at - time)
+		if rush_left > 0.0:
+			rush_cost = (600 + ceili(rush_left) * 35) * (1 << mini(int(endless_shop.rush_wave_uses), 5))
+	return {"exists":exists,"unlocked":unlocked,"ready":exists and reason.is_empty(),"left":left,"cooldown":cooldown,"name":String(data.get("name","")),"id":String(data.get("id","")),"path":int(data.get("path",0)),"unique":bool(data.get("unique",false)),"icon":String(data.get("icon","")),"summary":String(data.get("summary","")),"reason":reason,
+		"rush_cost": rush_cost, "rush_ready": rush_cost > 0 and sun >= rush_cost}
+
+
+func rush_active_skill(plant: Plant) -> bool:
+	var status := active_skill_status(plant)
+	if int(status.rush_cost) <= 0:
+		return false
+	if not status.rush_ready:
+		deny("燃香催阵还缺 %d 香火" % (int(status.rush_cost) - sun), plant.pos)
+		return false
+	sun -= int(status.rush_cost)
+	endless_shop.rush_wave_uses = int(endless_shop.rush_wave_uses) + 1
+	plant.skill_ready_at = time
+	match plant.type:
+		"sky-mortar": plant.mortar_active_ready_at = time
+		"vow-toad": plant.toad_overclock_ready_at = time
+		"watch-bloom": additions.bloom_skill_ready_at = time
+		"judge": unique_skill_ready_at = time
+	if lantern_realm_tier > 0:
+		update_lantern_realm(0.0)
+	float_text(plant.pos + Vector2(0, -58), "燃香催阵 · 消耗 %d 香火" % int(status.rush_cost), Color("#ffde8b"), 18, 1.3)
+	sfx("grant")
+	return true
 
 
 func activate_skill(plant: Plant) -> bool:
@@ -8293,13 +9237,16 @@ func activate_skill(plant: Plant) -> bool:
 	if not status.ready:
 		if status.unlocked:deny(String(status.reason),plant.pos)
 		return false
-	if plant.type not in ["judge","ember-cicada","watch-bloom","vow-toad","blank-orchid","ultimate-shooter","ultimate-cat","ultimate-lantern"] and (_mortar_aim(plant)==null if plant.type=="sky-mortar" else lane_target(plant)==null):
+	if plant.type not in ["judge","ember-cicada","watch-bloom","vow-toad","blank-orchid","ultimate-shooter","ultimate-cat","ultimate-lantern","ultimate-ember"] and (_mortar_aim_ultimate(plant, 1.6 * Geo.CELL_W)==null if plant.type=="ultimate-mortar" else (_mortar_aim(plant)==null if plant.type=="sky-mortar" else lane_target(plant)==null)):
 		deny("暂时没有可攻击的恶客",plant.pos);return false
 	plant.skill_ready_at=time+(0.0 if training and no_skill_cooldown else float(status.cooldown));plant.skill_cast_at=time;plant.action_at=time
 	if plant.type=="watch-bloom":additions.cast_bloom(plant)
 	elif plant.type=="ember-cicada":additions.cast_flare(plant)
 	elif plant.type == "ultimate-lantern":
 		_cast_lantern_dawn(plant)
+		if tutorial != null and tutorial_lesson == 4:
+			tutorial.step = "finishing"
+			tutorial.done_t = 4.0
 	elif plant.type=="vow-toad":additions.cycle_toad(plant);refresh_plant_buffs()
 	elif plant.type=="blank-orchid":v072.cast_orchid(plant);refresh_plant_buffs()
 	elif plant.type=="judge":
@@ -8322,6 +9269,21 @@ func activate_skill(plant: Plant) -> bool:
 		sfx("sign_rain")
 	elif plant.type == "ultimate-cat":
 		fox.cast(plant)
+	elif plant.type == "ultimate-ember":
+		plant.ember_ammo = UltimateRules.ember_ammo_cap(plant.ultimate_power)
+		plant.ember_ready_at = -1.0
+		plant.ember_reloaded_at = time
+		_cleanse_ember_plant(plant)
+		plant.ember_flare_at = time + 1.0
+		plant.skill_effect_until = time + 1.0
+		magic_effect("ember-flare-rise", plant.pos + Vector2(0, -40), 320.0, 1.0)
+		sfx("cicada_shot")
+	elif plant.type == "ultimate-mortar":
+		plant.mortar_salvo_heavy = true
+		plant.mortar_salvo_left = UltimateRules.mortar_heavy_count(plant.ultimate_power)
+		plant.mortar_salvo_at = time
+		plant.mortar_mega_at = -1.0
+		_update_ultimate_mortar(plant, 0.0)
 	else:
 		plant.mortar_active_ready_at=plant.skill_ready_at;plant.mortar_burst_left=7;plant.mortar_burst_at=time
 		plant.mortar_burst_aim=_mortar_aim(plant).pos;_update_mortar(plant,0)
@@ -8374,10 +9336,12 @@ func _mortar_launch(plant: Plant, aim: Vector2, heavy_damage: float = 0) -> void
 
 func _update_mortar_shot(shot: Shot, dt: float) -> void:
 	shot.t+=dt
-	if shot.t>=shot.flight-.25 and not bool(shot.payload.get("locked",false)):_lock_mortar(shot)
-	if shot.t<.45:shot.pos=shot.start.lerp(Vector2(shot.start.x,-100),shot.t/.45)
+	var ascend_time := float(shot.payload.get("ascend_time", 0.45))
+	var lock_lead := float(shot.payload.get("lock_lead", 0.25))
+	if shot.t>=shot.flight-lock_lead and not bool(shot.payload.get("locked",false)):_lock_mortar(shot)
+	if shot.t<ascend_time:shot.pos=shot.start.lerp(Vector2(shot.start.x,-100),shot.t/maxf(0.01,ascend_time))
 	elif not bool(shot.payload.get("locked",false)):shot.pos=Vector2(shot.start.x,-100)
-	else:shot.pos=Vector2(shot.tx,lerpf(-100,shot.ty,pow(clampf((shot.t-shot.flight+.25)/.25,0,1),1.15)))
+	else:shot.pos=Vector2(shot.tx,lerpf(-100,shot.ty,pow(clampf((shot.t-shot.flight+lock_lead)/maxf(0.01,lock_lead),0,1),1.15)))
 	if shot.t>=shot.flight:_mortar_impact(shot)
 
 
@@ -8385,6 +9349,85 @@ func _mortar_impact(shot: Shot) -> void:
 	if not bool(shot.payload.get("locked",false)):_lock_mortar(shot)
 	shot.dead = true
 	var center := Vector2(shot.tx, shot.ty + 14)
+	if bool(shot.payload.get("ult_mortar", false)):
+		if shot.uid == "":
+			shot.uid = "s%d" % shot.get_instance_id()
+		var prev_boss_token := ""
+		if boss != null:
+			prev_boss_token = String(boss.damage_token)
+			if prev_boss_token.is_empty():
+				boss.damage_token = "shot:" + shot.uid
+		var radius := float(shot.payload.get("radius", Geo.CELL_W))
+		var hits: Array[Zombie] = []
+		var seen_boss := {}
+		var target_count := 0
+		for z in zombies:
+			if not enemy_target(z) or z.pos.distance_to(center) > radius:
+				continue
+			hits.append(z)
+			if z.boss_role == "body":
+				var slot := int(z.boss_meta.get("encounter_slot", 0))
+				if not seen_boss.has(slot):
+					seen_boss[slot] = true
+					target_count += 1
+			else:
+				target_count += 1
+		var impact_dmg: float = float(shot.damage)
+		if bool(shot.payload.get("solo_focus", false)) and target_count > 0 and target_count <= 2:
+			impact_dmg *= 1.45
+		var mega := bool(shot.payload.get("mega", false))
+		var heavy := bool(shot.payload.get("heavy", false))
+		var boss_cc := {}
+		for z in hits:
+			damage_zombie(z, impact_dmg, false, false, shot.src, "ash_mortar", true, "lob", shot.owner_uid, true)
+			if enemy_target(z):
+				if not z.is_large() and z.boss_role == "":
+					move_zombie(z, float(shot.payload.get("knock", 0.25)), true)
+				apply_guest_penalty(z, "speed", float(shot.payload.get("zone_slow", 0.30)), 2.5, "ultimate-mortar")
+				apply_guest_penalty(z, "haste", float(shot.payload.get("zone_haste_pen", 0.25)), 2.5, "ultimate-mortar")
+				if mega:
+					if z.boss_role == "body" and boss != null:
+						var slot := int(z.boss_meta.get("encounter_slot", 0))
+						if not boss_cc.has(slot):
+							boss_cc[slot] = true
+							boss.control(1.0, z)
+					else:
+						try_hard_cc(z, 0.5 if z.is_large() else 1.0)
+		var frag_count := int(shot.payload.get("frag_count", 0))
+		if frag_count > 0:
+			var frag_pierce := int(shot.payload.get("frag_pierce", 1))
+			var frag_dmg := float(shot.payload.get("frag_damage", 75.0))
+			var frag_base := float(shot.payload.get("frag_base", 75.0))
+			for i in frag_count:
+				var fragment := Shot.new()
+				fragment.kind = "drift"
+				fragment.look = "mortar-ult-frag"
+				fragment.src = shot.src
+				fragment.pos = center - Vector2(0, 24)
+				fragment.row = shot.row
+				fragment.dir = Vector2.from_angle(i * TAU / float(frag_count))
+				fragment.speed = 700.0
+				fragment.pierce_left = frag_pierce
+				fragment.payload = {"sight": true, "true_sight": true, "air": true}
+				fragment.base_damage = frag_base
+				fragment.damage = frag_dmg
+				fragment.owner_uid = shot.owner_uid
+				fragment.lantern_buff = shot.lantern_buff
+				shots.append(fragment)
+		_spawn_mortar_scorch_ground(center, shot)
+		if mega:
+			magic_effect("mortar-mega-blast", center, 520.0, 1.05)
+			request_hit_stop(0.11)
+			shake = maxf(shake, 11.0)
+			sfx("capstone")
+		else:
+			magic_effect("mortar-ult-blast", center, 330.0 if heavy else 275.0, 0.80 if heavy else 0.72)
+			request_hit_stop(0.08 if heavy else 0.06)
+			shake = maxf(shake, 8.0 if heavy else 6.5)
+			sfx("mortar_impact")
+		if boss != null:
+			boss.damage_token = prev_boss_token
+		return
 	for z in zombies.duplicate():
 		if not enemy_target(z) or (_guest_airborne(z) and not bool(shot.payload.get("air",false))): continue
 		if z.pos.distance_to(center) <= Geo.CELL_W:
@@ -8419,6 +9462,25 @@ func _update_sign_rain(plant: Plant) -> void:
 		if plant.skill_shots_left%5==0:magic_effect("sign-rain-muzzle",plant.pos+Vector2(20,-20),75,.15);sfx("shoot")
 
 func _lock_mortar(shot: Shot) -> void:
+	if bool(shot.payload.get("ult_mortar", false)):
+		var owner: Plant = null
+		for p in plants:
+			if not p.dead and p.uid == shot.owner_uid:
+				owner = p
+				break
+		var radius := float(shot.payload.get("radius", 1.4 * Geo.CELL_W))
+		var mega := bool(shot.payload.get("mega", false))
+		var target := _mortar_aim_ultimate(owner, radius, mega)
+		if target != null:
+			shot.tx = target.pos.x
+			shot.ty = target.pos.y - 14.0
+			shot.row = target.row
+		shot.payload.locked = true
+		if mega:
+			magic_effect("mortar-mega-lock", Vector2(shot.tx, shot.ty + 14.0), Geo.CELL_W * 5.0, 0.45)
+		else:
+			magic_effect("mortar-lock", Vector2(shot.tx, shot.ty + 14.0), Geo.CELL_W * (3.2 if bool(shot.payload.get("heavy", false)) else 2.6), 0.25)
+		return
 	var target:Zombie=null;var score:=-1
 	for candidate in zombies:
 		if not enemy_target(candidate) or (_guest_airborne(candidate) and not bool(shot.payload.get("air",false))):continue
@@ -8478,6 +9540,7 @@ func guest_status_lines(z: Zombie) -> Array:
 	if z.suppress_t>0: lines.append({"text":"增益受限 · %.1f 秒" % z.suppress_t,"ink":soft})
 	if z.fox_linked: lines.append({"text":"牵魂印","ink":Color("#efa983")})
 	if z.charmed_until > time: lines.append({"text":"九尾魅阵 · 倒戈 %.1f 秒" % (z.charmed_until-time),"ink":Color("#ecabd6")})
+	if z.revealed_tier >= 4: lines.append({"text":"曜魂印 · 永久看破，碎甲引发爆炸","ink":Color("#ffb35c")})
 	if lines.is_empty(): lines.append({"text":"当前没有额外状态","ink":Color("#b9ab95")})
 	return lines
 
@@ -8487,14 +9550,15 @@ func _guest_bonus(z: Zombie, kind: String) -> float:
 	if kind=="speed" and z.armor>0 and (z.type!="reedboat" or z.water_entered):bonus+=maxf(0,float(z.def.get("armor_speed",1))-1)
 	return 1.0+bonus
 
+func _lantern_enemy_speed_factor() -> float:
+	return (0.8 if lantern_realm_tier >= 3 else 1.0) * (0.65 if is_dawn_active() else 1.0)
+
+
 func guest_attribute_factor(z: Zombie, kind: String, form_bonus: float = 0.0) -> float:
 	var penalty:=Attr.penalty(z.attribute_penalties,kind,time)
 	if kind=="speed" and z.attribute_penalties.is_empty() and z.slow_t>0:penalty=1.0-z.slow_amount
 	if kind == "speed" and z.boss_role == "" and enemy_target(z):
-		if lantern_realm_tier >= 3:
-			penalty *= 0.8
-		if is_dawn_active():
-			penalty *= 0.65
+		penalty *= _lantern_enemy_speed_factor()
 	return (_guest_bonus(z,kind)+form_bonus)*penalty*(chapter.haste_multiplier(z) if kind=="speed" else 1.0)
 
 func guest_vulnerability(z: Zombie, armor: bool = false) -> float:
@@ -8505,8 +9569,14 @@ func guest_vulnerability(z: Zombie, armor: bool = false) -> float:
 		if float(effect.get("until",0))<=time or (String(effect.kind)=="armor" and not armor):continue
 		by_source[effect.source]=maxf(float(by_source.get(effect.source,0)),float(effect.amount))
 	if not z.managed_vulnerability and z.vulnerability_sources.is_empty() and z.vuln_t>0:by_source.legacy=z.vuln
-	if z.revealed_tier>=3:by_source["ember-cicada"]=maxf(float(by_source.get("ember-cicada",0)),.25)
-	if armor and z.revealed_tier>=2:by_source["ember-cicada"]=maxf(float(by_source.get("ember-cicada",0)),.5)
+	if z.revealed_tier >= 4:
+		by_source["ember-cicada"] = maxf(float(by_source.get("ember-cicada", 0.0)), UltimateRules.ember_body_vuln(z.revealed_power))
+	elif z.revealed_tier >= 3:
+		by_source["ember-cicada"] = maxf(float(by_source.get("ember-cicada", 0.0)), .25)
+	if armor and z.revealed_tier >= 4:
+		by_source["ember-cicada"] = maxf(float(by_source.get("ember-cicada", 0.0)), UltimateRules.ember_armor_vuln(z.revealed_power))
+	elif armor and z.revealed_tier >= 2:
+		by_source["ember-cicada"] = maxf(float(by_source.get("ember-cicada", 0.0)), .5)
 	if armor and time<z.armor_vuln_until:by_source.needle=maxf(float(by_source.get("needle",0)),z.armor_vuln_amount)
 	var factor:=1.0
 	for value in by_source.values():factor*=1.0+float(value)

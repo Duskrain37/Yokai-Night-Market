@@ -94,7 +94,10 @@ func _process(delta: float) -> void:
 			var status:Dictionary=sim.active_skill_status(plant)
 			var mode_name:String={"hoard":"蓄香","fire":"开火","overclock":"超频"}[plant.toad_mode]
 			_mode.text="%s · %s" % [mode_name,"切换契约" if status.ready else "再等%.1f秒" % status.left]
-			_mode.disabled=not status.ready or (not entries.is_empty() and not bool(entries[0].get("panel_enabled",true)))
+			_mode.tooltip_text = SkillArt.rush_copy(status)
+			if not _mode.tooltip_text.is_empty():
+				_mode.text = "燃香催阵 · %d 香火" % int(status.rush_cost)
+			_mode.disabled=not SkillArt.actionable(status) or (not entries.is_empty() and not bool(entries[0].get("panel_enabled",true)))
 	queue_redraw()
 
 
@@ -134,8 +137,13 @@ func refresh_ultimate(allow_skill: bool) -> void:
 	if _capstone_skill != null:
 		_panel_skill = sim.active_skill_status(plant) if _wish_path > 0 else {}
 		_capstone_skill.visible = _wish_path > 0 and int(_panel_skill.get("path", 0)) == _wish_path and bool(_panel_skill.get("unlocked", false))
-		_capstone_skill.disabled = not allow_skill or not bool(_panel_skill.get("ready", false))
+		_capstone_skill.disabled = not allow_skill or not SkillArt.actionable(_panel_skill)
 		_capstone_skill.tooltip_text = String(_panel_skill.get("name", ""))
+		var note := SkillArt.rush_copy(_panel_skill)
+		if not note.is_empty():
+			_capstone_skill.tooltip_text += "\n" + note
+			if not allow_skill:
+				_capstone_skill.tooltip_text += "\n在草木的技能图标上右键触发。"
 		_capstone_skill.queue_redraw()
 
 
@@ -212,6 +220,8 @@ func _draw() -> void:
 		_draw_effects()
 		return
 	if entries.is_empty():
+		if not sim.plant_recap_lines(plant).is_empty():
+			_draw_effects()
 		return
 	var origin := center()
 	# 起点小环：告诉玩家"这是这株草木的菜单"
@@ -274,9 +284,11 @@ func _draw_petal(index: int) -> void:
 		return
 	if bool(entry.get("has_skill",false)):
 		var status:Dictionary=sim.active_skill_status(plant)
-		if not bool(entry.get("panel_enabled",true)):status.ready=false
-		preload("res://ui/skill_art.gd").draw(self,skill_rect(index),status,_time)
-		var tag:String="唯一" if bool(status.unique) else "主动"
+		if not bool(entry.get("panel_enabled",true)):
+			status.ready = false
+			status.rush_ready = false
+		SkillArt.draw(self,skill_rect(index),status,_time)
+		var tag := "催阵" if int(status.get("rush_cost", 0)) > 0 else ("唯一" if bool(status.unique) else "主动")
 		var label_at:=_point(INNER+10,mid)
 		draw_string(body,label_at+Vector2(-12,6),tag,HORIZONTAL_ALIGNMENT_LEFT,-1,12,Ui.GOLD_BRIGHT)
 		return
@@ -322,6 +334,12 @@ func _draw_tooltip() -> void:
 	var entry: Dictionary = entries[_hover]
 	var wish := is_wish_entry(entry)
 	var text := String(_wish_status.get("reason", "") if wish else entry.get("next_desc", ""))
+	if not wish and bool(entry.get("has_skill", false)):
+		var rush := SkillArt.rush_copy(sim.active_skill_status(plant))
+		if not rush.is_empty():
+			if not bool(entry.get("panel_enabled", true)):
+				rush += "在草木的技能图标上右键触发。"
+			text = rush + " " + text
 	if not wish and not bool(entry.get("ok",false)) and not bool(entry.get("has_skill",false)):
 		text=String(entry.get("reason",""))+"。"+text
 	if text == "":
@@ -372,6 +390,8 @@ func _draw_legend() -> void:
 	# 菜单下端一行说明，贴着草木，不铺满屏
 	var origin := center()
 	var text := "最多两路 · 一路可到三阶"
+	if bool(plant.dual_capstone):
+		text = "最多两路 · 两路均可到三阶"
 	if sim.is_dawn_active():
 		text += " · 天明八折"
 	var font := Ui.body_font()
@@ -382,12 +402,19 @@ func _draw_legend() -> void:
 	draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Ui.GOLD_BRIGHT)
 
 
-func _draw_effects() -> void:
-	if sim == null:
-		return
+func _status_lines() -> PackedStringArray:
 	var lines := sim.plant_effect_lines(plant, plant.is_ultimate)
 	if lines.is_empty():
 		lines.append("当前没有额外增益或减益")
+	var recap := sim.plant_recap_lines(plant)
+	recap.append_array(lines)
+	return recap
+
+
+func _draw_effects() -> void:
+	if sim == null:
+		return
+	var lines := _status_lines()
 	var wrapped:Array=[]
 	for text in lines:wrapped.append_array(_wrap(Ui.body_font(),text,Ui.font_size(15),310))
 	lines=wrapped
@@ -438,7 +465,8 @@ func _draw_effect_text(at: Vector2, text: String) -> void:
 
 func _effects_height() -> float:
 	var count:=0
-	for line in sim.plant_effect_lines(plant):count+=_wrap(Ui.body_font(),line,Ui.font_size(15),310).size()
+	for line in _status_lines():
+		count += _wrap(Ui.body_font(), line, Ui.font_size(15), 310).size()
 	count=maxi(1,count)
 	return 38.0+(Ui.font_size(15)+5)*ceili(float(count)/(2 if count>5 else 1))
 

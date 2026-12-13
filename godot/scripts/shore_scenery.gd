@@ -2,6 +2,7 @@ extends RefCounted
 ## Local props follow board projection; the island tide uses aligned whole-scene frames.
 const Geo = preload("res://scripts/geo.gd")
 const ShoreRules = preload("res://scripts/shore_dynamics.gd")
+const ShopTerrain = preload("res://scripts/endless_shop_terrain.gd")
 const Art = preload("res://ui/market_art.gd")
 const ROOT = "res://assets/scenery/shore/"
 var art: Dictionary = {}
@@ -137,6 +138,8 @@ func _market(canvas:CanvasItem,s) -> void:
 		var actor := "freight-boat" if bool(b.cargo) else "incense-boat"
 		var frame := Vector2(180, 104 if bool(b.cargo) else 158)
 		_draw_prop_motion(canvas, actor, frame, foot, width, float(s.time) * 12.0 + int(b.row), Color(.91, .89, .82))
+		if b.has("charter_reward"):
+			_label(canvas, _dock_foot(s, int(b.row)) + Vector2(-76, -56), "满载香舟", Color("#ffe0a1"))
 		if extension > .01:
 			var ramp_joint := foot + Vector2(-width * .23, -width * .125)
 			var shore_joint := _dock_foot(s, int(b.row)) + Vector2(31, -30)
@@ -332,6 +335,8 @@ func _cave_gate(canvas: CanvasItem, s, row: int, d: Dictionary) -> void:
 		_sprite(canvas,"cave-gate-grille",grille,60*scale,Color(.80+.12*lowering,.77+.12*lowering,.70),.82)
 	if lowering > .20:
 		canvas.draw_line(far,near,Color(.89,.68,.37,.46*lowering),2.4*scale,true)
+	if ShopTerrain.active(s, "cavern_heavy_gate") or (active and bool(d.get("gate_shock", false))):
+		canvas.draw_line(far + top, near + top, Color(0.93, 0.68, 0.32, .74), 2.4 * scale, true)
 	if active:
 		_gate_impact(canvas, base, scale, s.time - float(d.gate_start) - .32)
 

@@ -11,6 +11,8 @@ func _init() -> void:
 	_lesson_one()
 	_lesson_two()
 	_lesson_three()
+	if not "--mobile" in OS.get_cmdline_user_args():
+		_lesson_four()
 	print("TUTORIAL TOTAL %d  FAILURES %d" % [total, failures])
 	quit(0 if failures == 0 else 1)
 
@@ -143,3 +145,25 @@ func _lesson_three() -> void:
 		check("第3课 记下任务 %s" % id, bool(sim.tutorial["tasks"][id]))
 	tick(sim, 1.4)
 	check("第3课 不改难度也能下课", sim.tutorial_step() == "done", sim.tutorial_step())
+
+
+func _lesson_four() -> void:
+	var sim := Sim.new()
+	sim.start_tutorial(4)
+	var lantern := sim.main_plant_at(2, 2)
+	check("第4课 三路已准备好，中央红灯笼有 99 愿力", lantern != null and lantern.wish_total() == 99 and sim.tutorial_step() == "wish" and not sim.ultimate_status(lantern).ready)
+	check("第4课 教学用草木不能被误铲", not sim.shovel_at(2, 2).ok)
+	tick(sim, 2.7)
+	check("第4课 红灯笼真实产香后攒够愿力", lantern.wish_total() == 100 and sim.tutorial_step() == "wish" and not sim.tutorial.orb.is_empty())
+	var orb: Dictionary = sim.tutorial.orb
+	if orb.is_empty():
+		return
+	sim.collect_orb(orb)
+	check("第4课 玩家收下香火后进入进化", sim.tutorial_step() == "evolve" and sim.ultimate_status(lantern).ready)
+	check("第4课 真实终极进化献祭另外两株", sim.evolve_ultimate(lantern).ok and sim.main_plant_at(2, 1) == null and sim.main_plant_at(2, 3) == null and sim.tutorial_step() == "skill")
+	check("第4课 场上有三名演示用恶客", sim.tutorial.demo_guests.size() == 3)
+	check("第4课 可以施放点亮天明", sim.activate_skill(lantern) and sim.is_dawn_active())
+	tick(sim, 1.0)
+	check("第4课 恶客确实受到灼烧", sim.tutorial.demo_guests.all(func(guest): return guest.hp < guest.max_hp))
+	tick(sim, 3.2)
+	check("第4课 播放完技能演示下课", sim.tutorial_step() == "done")

@@ -35,16 +35,17 @@ func _build() -> void:
 	var box = Ui.vbox(12)
 	tutorial.add_child(box)
 	box.add_child(Ui.title("初来夜市", 34))
-	var note2 = Ui.label("三课可以分开学，想补哪一课都行。", 17, Ui.TEXT_DIM)
+	var note2 = Ui.label("四课可以分开练习。", 17, Ui.TEXT_DIM)
 	note2.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note2.custom_minimum_size.x = 450
 	box.add_child(note2)
 	box.add_child(Ui.hline(Color(Ui.GOLD_DIM, 0.5)))
 	var done: Array = game.progress.get("tutorial_lessons", [])
 	var lessons = [
-		[1, "摆摊守夜", "收香火、请签筒、升阶、请石磨，最后放一只恶客进来试试。", "约 3 分钟"],
-		[2, "草木的脾气", "抛弹、群攻、近战、灰烬、辅助，五种草木各摆一株，看它们怎么出手。", "约 4 分钟"],
-		[3, "摊外的功夫", "图鉴、作弊菜单、倍速、难度，四件事各试一遍。", "约 3 分钟"],
+		[1, "摆摊守夜", "收香火，给签筒升阶，再用石磨挡住恶客。", "约 3 分钟"],
+		[2, "草木怎样配合", "把九种草木种在指定的位置，看它们怎样对付恶客。", "约 4 分钟"],
+		[3, "查规则和练习", "打开门道考，试试训练场的作弊菜单和战斗速度。", "约 3 分钟"],
+		[4, "愿力与终极进化", "让红灯笼攒够愿力，亲手完成献祭，再施放「点亮天明」。", "约 2 分钟"],
 	]
 	for item in lessons:
 		var card = Ui.panel(0.55)
@@ -81,7 +82,7 @@ func _build() -> void:
 	var content = Ui.vbox(14)
 	sandbox.add_child(content)
 	content.add_child(Ui.title("自由训练场", 34))
-	var info = Ui.label("起手 1000 香火，自选卡组；手动召唤恶客，不判负、不记录战绩。", 17, Ui.TEXT_DIM)
+	var info = Ui.explanation("开局有 1000 香火，你可以自选卡组并手动召来恶客。训练场可以反复练习，成绩只在当局查看。", 17, Ui.TEXT_DIM)
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	content.add_child(info)
 	var grid = GridContainer.new()

@@ -28,6 +28,7 @@ var _sort_picker: OptionButton
 var _section_anchors: Dictionary = {}
 var _bookmark_row: HBoxContainer
 var _tabs: Dictionary = {}
+var _formula_style_button: Button
 
 
 func _ready() -> void:
@@ -70,6 +71,12 @@ func _build_book() -> void:
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(spacer)
+	_formula_style_button = Ui.button("", 17, 206, 38)
+	_formula_style_button.name = "AlmanacDescriptionStyle"
+	_formula_style_button.tooltip_text = "在自然语言和公式两种描述之间切换。"
+	_formula_style_button.pressed.connect(_toggle_description_style)
+	head.add_child(_formula_style_button)
+	_refresh_description_style()
 	var close := Ui.button("合上 (Esc)", 17, 140, 38)
 	close.pressed.connect(func():
 		if game.overlay_from == "":
@@ -328,6 +335,23 @@ func _select_tab(key: String) -> void:
 	_scroll.scroll_vertical = 0
 
 
+func _show_formulas() -> bool:
+	return bool(game.settings.get("almanac_formula_mode", false))
+
+
+func _refresh_description_style() -> void:
+	_formula_style_button.text = "描述风格 · 公式" if _show_formulas() else "描述风格 · 自然语言"
+	Ui.set_button_active(_formula_style_button, _show_formulas())
+
+
+func _toggle_description_style() -> void:
+	var scroll_offset := _scroll.scroll_vertical
+	game.set_setting("almanac_formula_mode", not _show_formulas())
+	_refresh_description_style()
+	_render_page()
+	_scroll.set_deferred("scroll_vertical", scroll_offset)
+
+
 func _select_entry(entry_index: int) -> void:
 	index = entry_index
 	_refresh()
@@ -346,7 +370,7 @@ func _render_page() -> void:
 		child.queue_free()
 	_bookmark_row.visible = tab != "guide"
 	if tab == "guide":
-		MechanicsView.page(_page, index, false)
+		MechanicsView.page(_page, index, false, _show_formulas())
 		return
 	var bookmarks = ["本事", "进化", "来历"] if tab == "plant" else ["本事", "对策", "来历"]
 	for key in bookmarks:
@@ -394,7 +418,7 @@ func _render_plant(type: String) -> void:
 		for path in paths:
 			_page.add_child(_path_block(type, path))
 	if Ultimates.has_ultimate(type):
-		_page.add_child(preload("res://ui/ultimate_almanac.gd").section(type, false))
+		_page.add_child(preload("res://ui/ultimate_almanac.gd").section(type, false, _show_formulas()))
 	_page.add_child(_section("来历", "来历"))
 	_page.add_child(_paragraph(String(text["story"])))
 	var quote := Ui.label("「%s」" % String(text["quote"]), 18, Ui.GOLD_BRIGHT)
@@ -458,7 +482,7 @@ func _stat_grid(rows: Array) -> Control:
 
 
 func _paragraph(text: String) -> Control:
-	var label := Ui.label(text, 17, Ui.TEXT)
+	var label := Ui.explanation(text, 17, Ui.TEXT)
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.custom_minimum_size = Vector2(940, 0)
 	label.add_theme_constant_override("line_spacing", 9)
@@ -510,7 +534,7 @@ func _path_block(type: String, path: Dictionary) -> Control:
 		step.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(step)
 		row.add_child(Ui.label("%d 香火" % Upgrades.tier_cost(type, int(path.id), i + 1), 17, Ui.GOLD_BRIGHT))
-		var desc = Ui.label(String(tiers[i].desc), 16, Ui.TEXT_DIM)
+		var desc = Ui.explanation(String(tiers[i].desc), 16, Ui.TEXT_DIM)
 		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		details.add_child(desc)
 	if not _expanded:box.add_child(Ui.label("点击 1—2—3 节点，查看对应等级的完整能力与费用。",14,Ui.TEXT_FAINT))

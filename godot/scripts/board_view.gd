@@ -24,6 +24,7 @@ var mower_art: Dictionary = {}
 var obstacle_art: Dictionary = {}
 var _scenery = preload("res://scripts/chapter_scenery_view.gd").new()
 var _shore = preload("res://scripts/shore_scenery.gd").new()
+const ShopTerrain = preload("res://scripts/endless_shop_terrain.gd")
 var _ambient = preload("res://scripts/map_ambient_view.gd").new()
 var _lantern_lights = preload("res://scripts/lantern_realm_view.gd").new()
 var _cloud_platform: Texture2D
@@ -94,6 +95,7 @@ func _draw() -> void:
 	_draw_tiles()
 	_draw_chapter_terrain()
 	_shore.draw(self,sim)
+	_draw_shop_terrain()
 	_lantern_lights.draw(self, sim)
 	_draw_craters()
 	if show_grid:
@@ -110,6 +112,8 @@ func _draw_tutorial_placement() -> void:
 	if sim.tutorial == null:
 		return
 	var cell := sim.tutorial_planting_cell()
+	if sim.tutorial_lesson == 4 and sim.tutorial_step() in ["wish", "evolve", "skill"]:
+		cell = Vector2i(2, 2)
 	if cell.x < 0:
 		return
 	var boundary := _cell_quad(cell.x, cell.y)
@@ -537,8 +541,77 @@ func _draw_chapter_terrain() -> void:
 					_draw_cloud_fringe(group, start, drop, tint)
 			if state.warning or state.moving:
 				_scenery.cloud_signal(self,sim,state,group,start,drop)
+			if elevation < .999 and ShopTerrain.active(sim, "sky_cloud_cable"):
+				var left := _p(start.x / Geo.COLS, (start.y + 3.0) / sim.rows)
+				var right := _p((start.x + 4.0) / Geo.COLS, (start.y + 3.0) / sim.rows)
+				var cable := PackedVector2Array([left - Vector2(0, 7), (left + right) * .5 + Vector2(0, drop + 14),
+					right - Vector2(0, 7)])
+				draw_polyline(cable, Color(0.93, 0.75, 0.43, .75), 2.1, true)
 	elif map_key == "day7": _draw_alley_lights()
 	elif map_key == "day8": _draw_market_lights()
+
+
+func _draw_shop_terrain() -> void:
+	if not sim.endless_active:
+		return
+	var terrain: Dictionary = sim.endless_shop.get("terrain", {})
+	for tag in ShopTerrain.CELL_TERRAINS:
+		for key in terrain.get(tag, {}):
+			var cell := ShopTerrain.decode_cell(String(key))
+			if not ShopTerrain.has_cell(sim, tag, cell.x, cell.y):
+				continue
+			_draw_shop_tile(cell, tag)
+	if ShopTerrain.active(sim, "street_fireline"):
+		var from := _p(8.0 / Geo.COLS, 0.0)
+		var to := _p(8.0 / Geo.COLS, 1.0)
+		draw_line(from, to, Color(0.33, 0.12, 0.07, 0.63), 12.0, true)
+		draw_line(from, to, Color(1.0, 0.47, 0.22, 0.79), 4.0, true)
+		draw_line(from, to, Color(1.0, 0.82, 0.54, 0.78), 1.0, true)
+		for row in sim.rows:
+			var p := from.lerp(to, (row + 0.5) / sim.rows)
+			var flicker := .55 if MarketArt.reduced_motion else .55 + .18 * sin(sim.time * 3.5 + row)
+			draw_circle(p, 11.0, Color(0.95, 0.42, 0.19, flicker * .26), true, -1.0, true)
+			draw_circle(p, 4.0, Color(1.0, 0.77, 0.40, flicker), true, -1.0, true)
+	if ShopTerrain.active(sim, "water_stele"):
+		for row in [1, 3]:
+			var foot := _p(0.95, (row + 0.6) / sim.rows)
+			var stone := PackedVector2Array([foot + Vector2(-12, 1), foot + Vector2(-9, -27),
+				foot + Vector2(6, -31), foot + Vector2(11, -3)])
+			draw_colored_polygon(stone, Color("#284348"))
+			stone.append(stone[0])
+			draw_polyline(stone, Color("#86c4c0"), 1.2, true)
+			draw_line(foot + Vector2(-2, -21), foot + Vector2(-1, -8), Color("#a7e0da"), 1.6, true)
+	if ShopTerrain.active(sim, "market_pick_lamps"):
+		var group := clampi(int(sim.endless_shop.get("targets", {}).get("market_pick_lamps", 0)), 0, 2)
+		var top := _p(0.99, (group * 2.0 + 0.12) / sim.rows)
+		var bottom := _p(0.99, (group * 2.0 + 1.88) / sim.rows)
+		draw_line(top, bottom, Color(0.91, 0.69, 0.33, 0.68), 4.0, true)
+
+
+func _draw_shop_tile(cell: Vector2i, tag: String) -> void:
+	var quad := _cell_quad(cell.x, cell.y)
+	var center := (quad[0] + quad[1] + quad[2] + quad[3]) * .25
+	for index in quad.size():
+		quad[index] = quad[index].lerp(center, .1)
+	var fill := Color(0.34, 0.31, 0.25, 0.90)
+	var rim := Color(0.73, 0.61, 0.43, 0.85)
+	match tag:
+		"cleared_rocks":
+			fill = Color(0.29, 0.31, 0.26, 0.23)
+			rim = Color(0.77, 0.68, 0.47, 0.59)
+		"skywalk":
+			fill = Color(0.36, 0.43, 0.43, 0.96)
+			rim = Color(0.66, 0.87, 0.88, 0.81)
+		"balconies":
+			fill = Color(0.34, 0.18, 0.19, 0.81)
+			rim = Color(0.87, 0.58, 0.42, 0.91)
+	if tag in ["skywalk", "filled_pits", "balconies"]:
+		var side := PackedVector2Array([quad[3], quad[2], quad[2] + Vector2(0, 9), quad[3] + Vector2(0, 9)])
+		draw_colored_polygon(side, fill.darkened(.44))
+	draw_colored_polygon(quad, fill)
+	draw_line(quad[0].lerp(quad[3], .55), quad[1].lerp(quad[2], .55), rim.darkened(.35), 0.8, true)
+	quad.append(quad[0])
+	draw_polyline(quad, rim, 1.65, true)
 
 
 static func _cloud_deck_transform(column: float, drop: float) -> Transform2D:

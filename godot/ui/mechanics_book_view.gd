@@ -1,115 +1,70 @@
 extends RefCounted
 
 const Book = preload("res://data/mechanics_book.gd")
+const FormulaText = preload("res://ui/formula_text.gd")
+const INK := Color("#3b3027")
+const HEADING := Color("#743d2c")
+const COMBAT_FORMULA_INTROS := {
+	"一次攻击打多少": "先算草木打出的伤害，命中后再算恶客掉多少耐久。",
+	"减伤要分次算": "每个减伤效果都从上一层剩下的伤害里扣除。",
+	"恶客为什么挨得更疼": "易伤会让恶客在被击中时多受伤害。身体和护具分别计算。",
+	"多久出手一次": "攻击和产香各有自己的计时，分别使用对应的加成。",
+	"恶客一秒走多远": "下面是普通恶客能够正常行进时使用的移速。",
+	"走路速度的例子": "这名恶客平时每秒走 1 格，现在有两种加速和两种减速。",
+	"查看身体和护具的状态": "先计算护具扣掉多少耐久，再算还剩多少伤害会打到身体。",
+}
 
 
-class Paragraph extends Control:
-	const NO_LINE_START := "，。？！、）》」』％%：；”"
-	const NO_LINE_END := "（《「『“"
-	static var _tracking_fonts: Dictionary = {}
-	var text := ""
-	var font: Font
-	var font_size := 22
-	var ink := Color("#4a3727")
-	var _lines := PackedStringArray()
-	var _widths := PackedFloat32Array()
-	var _line_height := 0.0
-	var _column_width := 0.0
-
+class Paragraph extends Ui.Explanation:
 	func _ready() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		font = Ui.body_font()
-		_line_height = font.get_height(font_size) + 9.0
-		custom_minimum_size.y = _line_height
-		resized.connect(_layout)
-		_layout()
-
-	func _measure(line: String) -> float:
-		return font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-
-	func _layout() -> void:
-		if size.x < float(font_size * 8):
-			return
-		_lines.clear()
-		_widths.clear()
-		var left := text
-		var max_width := size.x - 2.0
-		_column_width = minf(max_width, float(font_size) * 32.0)
-		var lines_left := maxi(1, ceili(_measure(left) / minf(max_width, _column_width * 1.29)))
-		while not left.is_empty():
-			var end := left.length() if lines_left == 1 else _break_line(left, _measure(left) / lines_left, max_width)
-			var line := left.left(end).strip_edges()
-			_lines.append(line)
-			_widths.append(_measure(line))
-			left = left.substr(end).strip_edges()
-			lines_left -= 1
-		custom_minimum_size.y = _lines.size() * _line_height
-		queue_redraw()
-
-	func _break_line(value: String, preferred: float, maximum: float) -> int:
-		var best := 1
-		var fallback := 1
-		var distance := INF
-		for i in range(1, value.length()):
-			var width := _measure(value.left(i))
-			if width > maximum:
-				break
-			fallback = i
-			if NO_LINE_START.contains(value[i]) or NO_LINE_END.contains(value[i - 1]):
-				continue
-			if value[i].is_valid_int() and (value[i - 1].is_valid_int() or value[i - 1] == "."):
-				continue
-			if value[i] == "." and value[i - 1].is_valid_int():
-				continue
-			if absf(width - preferred) < distance:
-				best = i
-				distance = absf(width - preferred)
-		return fallback if distance == INF else best
-
-	func _draw() -> void:
-		if _lines.is_empty():
-			return
-		for i in _lines.size():
-			var line := _lines[i]
-			var tracking := clampi(roundi((_column_width - _widths[i]) / maxi(1, line.length() - 1)), -3, 6)
-			if not _tracking_fonts.has(tracking):
-				var variation := FontVariation.new()
-				variation.base_font = font
-				variation.spacing_glyph = tracking
-				_tracking_fonts[tracking] = variation
-			var fitted: Font = _tracking_fonts[tracking]
-			var advance := fitted.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-			var stretch := _column_width / maxf(1.0, advance)
-			draw_set_transform(Vector2(0.0, i * _line_height), 0.0, Vector2(stretch, 1.0))
-			draw_string(fitted, Vector2(0.0, font.get_ascent(font_size)), line, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, ink)
-		draw_set_transform(Vector2.ZERO)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		justification_flags = 0
+		add_theme_constant_override("line_spacing", 7)
+		add_theme_font_override("font", Ui.body_font())
+		add_theme_color_override("font_color", INK)
+		super._ready()
 
 
-static func page(parent: Control, chapter: int, mobile: bool) -> void:
-	var color := Ui.GOLD_BRIGHT if mobile else Color("#753c28")
-	var heading := Ui.title(String(Book.CHAPTERS[chapter][0]), 40 if mobile else 32, color)
+static func page(parent: Control, chapter: int, mobile: bool, formula_mode := false) -> void:
+	var heading := Ui.title(String(Book.CHAPTERS[chapter][0]), 32, HEADING)
 	heading.name = "MechanicsTopic"
 	parent.add_child(heading)
+	var column := Ui.vbox(19)
+	parent.add_child(column)
 	for entry: Array in Book.entries(chapter):
-		var card := Ui.vbox(5 if not mobile else 9)
-		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		parent.add_child(card)
-		card.add_child(Ui.hline(Color("#675237") if mobile else Color("#b19168"), 1.0))
-		var headline := Ui.hbox(14)
-		card.add_child(headline)
-		var title := Ui.strong(String(entry[0]), 32 if mobile else 22, color)
-		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		headline.add_child(title)
+		var subject := String(entry[0])
+		var article := Ui.vbox(6)
+		column.add_child(article)
+		article.add_child(Ui.hline(Color("#d0b38e"), 1.0))
+		var title := Ui.hbox(14)
+		article.add_child(title)
+		var label := Ui.strong(subject, 22, HEADING)
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		title.add_child(label)
 		if entry.size() > 2:
-			headline.add_child(Ui.label(String(entry[2]), 24 if mobile else 16, color))
+			title.add_child(Ui.label(String(entry[2]), 16, HEADING))
 		var paragraph := Paragraph.new()
 		paragraph.name = "MechanicsExplanation"
-		paragraph.font_size = 29 if mobile else 21
-		paragraph.text = String(entry[1])
-		paragraph.ink = Ui.TEXT if mobile else Color("#453021")
+		paragraph.base_size = 21
+		paragraph.text = String(COMBAT_FORMULA_INTROS.get(subject, entry[1])) if formula_mode else String(entry[1])
 		paragraph.accessibility_name = paragraph.text
-		card.add_child(paragraph)
-		var space := Control.new()
-		space.custom_minimum_size.y = 6 if mobile else 4
-		card.add_child(space)
+		article.add_child(paragraph)
+		if not mobile and not formula_mode and COMBAT_FORMULA_INTROS.has(subject):
+			continue
+		var equations := Book.formulas(subject)
+		if equations.is_empty():
+			continue
+		var formula_box := PanelContainer.new()
+		var background := Ui.flat(Color("#e9d7bb"), Color("#c7a982"), 4, 1)
+		for side in [SIDE_LEFT, SIDE_RIGHT, SIDE_TOP, SIDE_BOTTOM]:
+			background.set_content_margin(side, 10)
+		formula_box.add_theme_stylebox_override("panel", background)
+		article.add_child(formula_box)
+		var formula_lines := Ui.vbox(4)
+		formula_box.add_child(formula_lines)
+		for equation: String in equations:
+			var expression: Control = FormulaText.label(equation, 20, INK) if formula_mode else Ui.explanation(equation, 20, INK)
+			expression.name = "MechanicsFormula%d" % formula_lines.get_child_count()
+			formula_lines.add_child(expression)

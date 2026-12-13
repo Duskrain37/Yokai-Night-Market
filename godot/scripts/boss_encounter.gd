@@ -237,6 +237,7 @@ func _periodic_plant_damage(proxy, amount: float, source: String, owner_uid: Str
 	var linked: bool = target != null and target.fox_linked
 	var dealt := damage(proxy, amount, source, continuous)
 	sim.record_wish_damage(owner_uid, dealt)
+	sim.record_recap_damage(owner_uid, dealt)
 	if linked:
 		sim.fox.relay_damage(target, dealt, "boss_periodic")
 
@@ -252,6 +253,10 @@ func _pace_fox_charmed_attacks(dt: float, charm: Dictionary) -> void:
 		state_end += delay
 		if state in ["small_warning","major_warning","major_hits"] and action.has("warning_end"):
 			action.warning_end = float(action.warning_end) + delay
+
+
+func _can_boss_control_plant(plant: Sim.Plant) -> bool:
+	return plant != null and not plant.dead and not (plant.type == "ultimate-ember" and plant.ember_ready_at >= 0.0)
 
 
 func tick(dt: float) -> void:
@@ -478,7 +483,7 @@ func _start_small() -> void:
 			"warning_end": sim.time + 2.4, "hit": 0, "kills": 0}
 		state = "small_warning"
 		state_end = sim.time + 2.4
-		sim.banner = {"text": "恶首号令 · 大批恶客来袭", "t": 2.4, "max": 2.4}
+		sim.banner = {"text": "恶首发出号令 · 大批恶客即将来袭", "t": 2.4, "max": 2.4}
 		sim.sfx("boss_warning")
 		return
 	var kind="tunnel" if id=="earth" else ("seal" if alternate%2==0 else "paper_ferry")
@@ -559,7 +564,7 @@ func _resolve_small() -> void:
 	if String(action.kind)=="market_call":
 		sim.chapter.begin_market(sim.rng.randi_range(0,2))
 		sim.chapter.event_start=sim.time;sim.chapter.market_last_at=sim.time
-		sim.banner={"text":"契灯摇曳 · 下一市客潮将至","t":3.0,"max":3.0}
+		sim.banner={"text":"掌灯人重新选灯 · 恶客即将循灯而来","t":3.0,"max":3.0}
 		emit("lamps",Vector2(body_x(),sim.row_y(body_row)));sim.sfx("bell");return
 	if String(action.kind) == "summon_wave":
 		var final_wave = _final_wave()
@@ -578,12 +583,13 @@ func _resolve_small() -> void:
 				var host=target_plant(cell)
 				if sim.plant_on_stage(host):
 					if id=="wind-warden":sim.apply_plant_penalty(host,"haste",.20,4.0,"穿云拂灯")
-					elif id=="mask-master":host.sleep_until=maxf(host.sleep_until,sim.time+2.0)
+					elif id=="mask-master":
+						if _can_boss_control_plant(host): host.sleep_until=maxf(host.sleep_until,sim.time+2.0)
 					else:sim.apply_plant_penalty(host,"damage",.20,4.0,"契灯封市")
 				emit(_chapter_effect(),pos)
 			"cloud_knot":
 				var host=target_plant(cell)
-				if sim.plant_on_stage(host) and _prop_count()<_prop_limit():
+				if sim.plant_on_stage(host) and _prop_count()<_prop_limit() and _can_boss_control_plant(host):
 					host.sealed_until=maxf(host.sealed_until,sim.time+3.0)
 					_add_prop("cloud_knot",cell,160,3.0)
 				emit("cloud",pos)
@@ -591,8 +597,9 @@ func _resolve_small() -> void:
 				var skill: Dictionary = config.small_skill
 				_hurt_cell(cell, float(skill.damage))
 				var host = sim.main_plant_at(int(cell.c), int(cell.r))
-				if host != null and not host.dead:
+				if _can_boss_control_plant(host):
 					host.sealed_until = maxf(host.sealed_until, sim.time + float(skill.seal_s) * SKILL_FORCE)
+				if host != null and not host.dead:
 					if id == "island":
 						sim.apply_plant_penalty(host, "haste", 0.2, 5.0, "潮灯惊魂")
 					elif id == "magistrate-full":
@@ -607,7 +614,7 @@ func _resolve_small() -> void:
 					_add_prop("paper_ferry",cell,240,12.0 * float(config.module_duration_scale))
 			"seal":
 				var host=sim.main_plant_at(int(cell.c),int(cell.r))
-				if host!=null and not host.dead and _prop_count()<2:
+				if _can_boss_control_plant(host) and _prop_count()<2:
 					var duration = (2.0 if host.def.has("produce") else 5.0) * SKILL_FORCE
 					host.sealed_until=maxf(host.sealed_until,sim.time+duration)
 					_add_prop("paper_seal",cell,120,duration)
@@ -725,7 +732,8 @@ func break_prop(z) -> void:
 					if prop!=z and prop.alive() and String(prop.boss_meta.get("kind","")) in ["paper_seal","cloud_knot"] and String(prop.boss_meta.get("host_uid",""))==host.uid:
 						remaining=maxf(remaining,float(prop.boss_meta.until))
 			if is_equal_approx(host.sealed_until,float(z.boss_meta.until)):host.sealed_until=remaining
-			else:host.sealed_until=maxf(host.sealed_until,remaining)
+			elif _can_boss_control_plant(host):host.sealed_until=maxf(host.sealed_until,remaining)
+			else:host.sealed_until=0.0
 	emit("break",z.pos,{"prop":kind})
 	sim.sfx("boss_paper" if kind in ["paper_ferry","paper_seal"] else "boss_impact")
 
@@ -743,7 +751,8 @@ func _hurt_cell(cell: Dictionary,amount: float) -> void:
 	if not lethal_allowed and amount >= p.hp + p.wish + p.shell:
 		# After the destructive hit, the remaining force suppresses nearby plants.
 		applied = minf(amount, p.hp * 0.45 + p.wish + p.shell)
-		p.sealed_until = minf(maxf(p.sealed_until, sim.time + 2.0), sim.time + 4.0)
+		if _can_boss_control_plant(p):
+			p.sealed_until = minf(maxf(p.sealed_until, sim.time + 2.0), sim.time + 4.0)
 	if applied>0:sim.damage_plant(p,applied)
 	if (p.dead or p.ash or p.dance_t>0) and not p.boss_recycled:
 		p.boss_recycled=true
@@ -762,7 +771,7 @@ func _resolve_major() -> void:
 		sim.request_hit_stop(0.09)
 		if id in ["paper", "magistrate-full"]:
 			var host=sim.main_plant_at(int(cell.c),int(cell.r))
-			if host!=null and not host.dead:host.sealed_until=maxf(host.sealed_until,sim.time + 2.0 * SKILL_FORCE)
+			if _can_boss_control_plant(host):host.sealed_until=maxf(host.sealed_until,sim.time + 2.0 * SKILL_FORCE)
 		emit(_chapter_effect() if id in ["wind-warden","mask-master","market-lamplord"] else ("earth" if id=="earth" else ("paper" if id in ["paper", "magistrate-full"] else "water")),target_position(cell))
 		sim.shake=maxf(sim.shake,3.0);sim.sfx("boss_impact")
 		action.hit=index+1

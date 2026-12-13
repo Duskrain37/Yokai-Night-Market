@@ -82,7 +82,7 @@ def main():
     prepare_actor(args.master, ACTOR, rig_pose)
 
 
-def prepare_actor(master, actor, rig, pivot=.5):
+def prepare_actor(master, actor, rig, pivot=.5, include_mobile=True, body_height=BODY_HEIGHT):
     source = Image.open(master).convert("RGBA")
     bounds = source.getchannel("A").point(lambda p: 255 if p >= 90 else 0).getbbox()
     if not bounds:
@@ -92,30 +92,31 @@ def prepare_actor(master, actor, rig, pivot=.5):
     portrait.thumbnail((350, 390), Image.Resampling.LANCZOS)
     portrait.save(SPRITES / f"{actor}.png", optimize=True)
 
-    art_width = round(source.width * BODY_HEIGHT / source.height)
-    cutout = source.resize((art_width, BODY_HEIGHT), Image.Resampling.LANCZOS)
+    art_width = round(source.width * body_height / source.height)
+    cutout = source.resize((art_width, body_height), Image.Resampling.LANCZOS)
     width = max(WIDTH, art_width + 74)
+    height = HEIGHT - BODY_HEIGHT + body_height
     left = width // 2 - art_width // 2
     top = ANCHOR[1] - BODY_HEIGHT
-    anchor = (left + round(art_width * pivot), ANCHOR[1])
-    neutral = Image.new("RGBA", (width, HEIGHT))
+    anchor = (left + round(art_width * pivot), top + body_height)
+    neutral = Image.new("RGBA", (width, height))
     neutral.paste(cutout, (left, top))
     pixels = np.asarray(neutral, dtype=np.float32) / 255
     pixels[:, :, :3] *= pixels[:, :, 3:]
 
     clips = {}
-    sheet = Image.new("RGBA", (width * KEYS_PER_CLIP, HEIGHT * 3))
+    sheet = Image.new("RGBA", (width * KEYS_PER_CLIP, height * 3))
     for row, clip in enumerate(("idle", "action", "skill")):
         frames = []
         for i in range(KEYS_PER_CLIP):
-            pose = rig(pixels, (left, top, art_width, BODY_HEIGHT), clip, i / KEYS_PER_CLIP)
-            sheet.paste(pose, (i * width, row * HEIGHT))
-            frames.append({"rect": [i * width, row * HEIGHT, width, HEIGHT], "anchor": list(anchor)})
+            pose = rig(pixels, (left, top, art_width, body_height), clip, i / KEYS_PER_CLIP)
+            sheet.paste(pose, (i * width, row * height))
+            frames.append({"rect": [i * width, row * height, width, height], "anchor": list(anchor)})
         clips[clip] = frames
 
     path = SPRITES / "animation" / f"{actor}-poses.png"
     sheet.save(path, optimize=True)
-    original = {"file": path.relative_to(ROOT).as_posix(), "body_px": BODY_HEIGHT,
+    original = {"file": path.relative_to(ROOT).as_posix(), "body_px": body_height,
                 "facing": "right", "clips": clips}
     write_actor("actor_frames.json", actor, original, indent="\t")
     ASSETS.mkdir(parents=True, exist_ok=True)
@@ -124,7 +125,8 @@ def prepare_actor(master, actor, rig, pivot=.5):
         if max(atlas.size) > 4096:
             raise ValueError("Split the motion atlas before registering it for mobile")
     write_actor("actor_motion.json", actor, motion)
-    write_actor("actor_motion_mobile.json", actor, motion)
+    if include_mobile:
+        write_actor("actor_motion_mobile.json", actor, motion)
 
 
 def write_actor(filename, actor, entry, indent=None):

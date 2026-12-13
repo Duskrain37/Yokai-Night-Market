@@ -70,11 +70,17 @@ func run():
 	for i in 10:n.defeated(Vector2(800+i*2,400))
 	n.update(.01);check("十名同时击退只有一个强反馈",n.finishes.size()==1 and n.finishes[0].count==10 and n.finishes[0].tier==3)
 	n.mode="off";n.update(.01);check("关闭数字清理全部额外反馈",n.entries.is_empty() and n.finishes.is_empty() and not n.punch_requested)
-	var off:=fresh(7);var on:=fresh(7);off.vital_numbers.mode="off";on.vital_numbers.mode="large"
-	for battle in [off,on]:
-		for row in 6:
-			var plant=battle.place_free("shooter",4,row);plant.uid="p-replay-%d" % row
-			var guest=battle.spawn_zombie("ghost",row,{"x":Geo.BOARD_X+7*Geo.CELL_W});guest.uid="z-replay-%d" % row
+	var initial := fresh(7)
+	for row in 6:
+		initial.place_free("shooter", 4, row)
+		initial.spawn_zombie("ghost", row, {"x": Geo.BOARD_X + 7 * Geo.CELL_W})
+	var snapshot: Dictionary = JSON.parse_string(JSON.stringify(initial.serialize()))
+	var off := Sim.new()
+	var on := Sim.new()
+	off.restore(snapshot.duplicate(true))
+	on.restore(snapshot.duplicate(true))
+	off.vital_numbers.mode = "off"
+	on.vital_numbers.mode = "large"
 	for frame in 300:
 		off.tick(.05);on.tick(.05)
 	check("数字与群体反馈不改变战斗存档或随机数",JSON.stringify(off.serialize())==JSON.stringify(on.serialize()))

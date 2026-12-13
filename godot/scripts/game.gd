@@ -19,7 +19,7 @@ var _loading_hold: Dictionary = {}
 var load_timings: Array=[]
 var _loading_busy := false
 
-const VERSION = "0.8.0"
+const VERSION = "0.8.1"
 const MOBILE_WORLD = Transform2D(0.0,Vector2(0.92,0.92),0.0,Vector2(120,40))
 var touch_router: Node
 const SAVE_PATH = "user://run.json"
@@ -62,11 +62,15 @@ const DEFAULT_SETTINGS = {
 	"active_slot": 0,
 	"almanac_plant_order": "release",
 	"almanac_guest_order": "release",
+	"almanac_formula_mode": false,
+	"loadout_templates": [],
 	"window_width": 1280,
 	"window_height": 720,
 }
 
 const DIFFICULTY_LABEL = {"easy": "初月", "normal": "常夜", "hard": "沉夜", "nightmare":"噩梦"}
+const LOADOUT_TEMPLATE_COUNT := 5
+const LOADOUT_TEMPLATE_NAME_LIMIT := 16
 
 ## 首次进游戏时的默认十张卡：能产香火、有本行输出、有肉盾、有控制。
 const DEFAULT_LOADOUT = [
@@ -226,10 +230,14 @@ func _process(delta: float) -> void:
 			save_settings()
 	_impact_gate = maxf(0.0, _impact_gate - delta)
 	if screen == "battle" and sim != null and not paused:
-		var blocked = hud != null and hud.has_method("blocks_simulation") \
-			and hud.blocks_simulation()
-		if not blocked:
-			_tick_battle(delta)
+		if sim.endless_shop_open():
+			if hud != null and hud.has_method("refresh_endless_shop"):
+				hud.refresh_endless_shop()
+			_tick_autosave(delta)
+		else:
+			var blocked = hud != null and hud.has_method("blocks_simulation") and hud.blocks_simulation()
+			if not blocked:
+				_tick_battle(delta)
 	_update_hover()
 
 
@@ -399,14 +407,16 @@ func show_training_menu() -> void:
 # ── 对局 ────────────────────────────────────────────────────────────────────
 ## 三课教程各自带自己的卡组，和外面选的卡无关。
 func tutorial_cards(lesson: int) -> Array:
-	match clampi(lesson, 1, 3):
+	match lesson:
 		2:
 			return Sim.TUTORIAL_PLANT_CELLS.keys()
+		4:
+			return ["lantern"]
 	return ["shooter", "wall"]
 
 
 func start_tutorial(lesson: int = 1) -> void:
-	tutorial_lesson = clampi(lesson, 1, 3)
+	tutorial_lesson = clampi(lesson, 1, 3 if mobile else 4)
 	start_battle(0, tutorial_cards(tutorial_lesson), "tutorial")
 
 
@@ -426,6 +436,8 @@ func start_battle(level_id: int, cards: Array, mode = "normal", restore_data: Di
 		sim.restore(restore_data.duplicate(true) if not mobile else restore_data)
 		board.set_map(Content.map_key(sim.level))
 		settings["difficulty"] = sim.difficulty
+		if not mobile and hud.has_method("refresh_cards"):
+			hud.refresh_cards()
 		hud.refresh()
 	if _loading_screen != null:
 		paused = true
@@ -565,6 +577,12 @@ func _battle_resources(level_id: int, cards: Array, background: String, map: Str
 	for type in cards:
 		if Ultimates.has_ultimate(type):
 			allies.append(Ultimates.DEFINITIONS[type].ultimate_type)
+	if not mobile:
+		paths.append("res://assets/sprites/animation/ultimate-rites-pc.webp")
+		if "ultimate-cat" in allies:
+			allies.append("ultimate-cat-stand")
+			paths.append("res://assets/sprites/animation/ultimate-cat-spirit-pc.webp")
+			paths.append("res://assets/sprites/animation/ultimate-cat-tail-pc.webp")
 	for type in cards:
 		for path in range(1,4):allies.append("%s-e%d" % [type,path])
 	var foes = Content.plants_in_level(Content.get_level(level_id)) if level_id > 0 else ["ghost"]
@@ -683,6 +701,10 @@ func _tick_battle(delta: float) -> void:
 	while _battle_backlog + 0.00000001 >= BATTLE_STEP:
 		_battle_backlog -= BATTLE_STEP
 		sim.tick(BATTLE_STEP)
+		if sim.endless_shop_open():
+			_battle_backlog = 0.0
+			_autosave_run()
+			break
 		if screen != "battle" or (sim.tutorial != null and String(sim.tutorial["step"]) == "done"):
 			break
 		# Keep backlog bounded and yield to input and drawing after a costly step.
@@ -709,6 +731,10 @@ func _tick_battle(delta: float) -> void:
 		_next_hud_refresh = 1.0/30.0
 		hud.refresh()
 	_music_for_wave()
+	_tick_autosave(delta)
+
+
+func _tick_autosave(delta: float) -> void:
 	if sim.tutorial == null and not sim.training:
 		_autosave_t += delta
 		if _autosave_t >= 8.0:
@@ -732,7 +758,7 @@ func _drain_sounds() -> void:
 	sim.sound_detail.clear()
 
 
-func finish_run(won: bool, z = null) -> void:
+func finish_run(won: bool, z: Sim.Zombie = null) -> void:
 	if sim == null or _finished:
 		return
 	if screen != "battle" and screen != "result":
@@ -741,7 +767,7 @@ func finish_run(won: bool, z = null) -> void:
 		return
 	if sim.endless_active:
 		if not won:
-			finish_endless_run()
+			finish_endless_run(z)
 		return
 	_finished = true
 	result = {
@@ -756,6 +782,9 @@ func finish_run(won: bool, z = null) -> void:
 		"summary": sim.battle_summary(),
 		"groups_completed": sim.completed_major_waves(),
 	}
+	if not won:
+		_record_final_breach(z)
+	_capture_battle_recap()
 	_remember_bosses()
 	_update_records(won)
 	if sim.tutorial != null:
@@ -818,7 +847,7 @@ func start_endless() -> void:
 	_music_for_wave()
 
 
-func finish_endless_run() -> void:
+func finish_endless_run(z: Sim.Zombie = null) -> void:
 	if sim == null or not sim.endless_active or _finished or screen != "battle":
 		return
 	_finished = true
@@ -826,15 +855,29 @@ func finish_endless_run() -> void:
 	_music_duck = 0.0
 	_remember_bosses()
 	var report := EndlessRecords.result(sim)
-	report["new_record"] = EndlessRecords.write(records, sim.level_id, sim.difficulty, report)
+	report["new_record"] = EndlessRecords.write(records, sim.level_id, sim.difficulty, report, sim if not mobile else null)
 	save_records()
 	result = {"won": true, "level_id": sim.level_id, "endless": report}
+	_record_final_breach(z)
+	_capture_battle_recap()
 	run_snapshots[active_slot] = {"result": result.duplicate(true),
 		"sim": sim.serialize().duplicate(true), "saved_at": int(Time.get_unix_time_from_system())}
 	clear_run()
 	_clear_screen()
 	_show_result(true)
 	play_music_scene("menu")
+
+
+func _record_final_breach(guest: Sim.Zombie) -> void:
+	if mobile or guest == null or not guest.breached:
+		return
+	var wave: int = sim.endless_wave if sim.endless_active else Content.current_major_wave(sim.level, sim.displayed_wave_count())
+	result["breach"] = {"row": guest.row + 1, "wave": wave, "guest": String(guest.def.get("name", "恶客"))}
+
+
+func _capture_battle_recap() -> void:
+	if not mobile:
+		result["recap"] = sim.battle_recap(int(result.get("breach", {}).get("row", 0)))
 
 
 func _show_result(won: bool) -> void:
@@ -891,7 +934,7 @@ func restart_run() -> void:
 
 
 func back_to_menu() -> void:
-	if sim != null and (not paused or sim.endless_active) and screen == "battle" and not tutorial_active:
+	if sim != null and (not mobile or not paused or sim.endless_active) and screen == "battle" and not tutorial_active:
 		save_run()
 	paused = false
 	tutorial_active = false
@@ -917,6 +960,10 @@ var _shore_grab := Vector2i(-1,-1)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if _loading_busy:
+		return
+	if screen == "battle" and sim != null and sim.endless_shop_open():
+		if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F11:
+			_toggle_fullscreen()
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
@@ -961,7 +1008,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					var at:Vector2=_mobile_world_transform().affine_inverse()*event.position if mobile else event.position
 					var target:Dictionary=preload("res://scripts/plant_regions.gd").pick(sim,at)
 					if not target.is_empty() and target.layer=="skill":
-						sim.activate_skill(target.plant);hud.refresh();get_viewport().set_input_as_handled();return
+						hud.trigger_active_skill(target.plant);hud.refresh();get_viewport().set_input_as_handled();return
 				var may_inspect: bool = not mobile and not paused and sim!=null and not hud.blocks_simulation() and hud.card_selected < 0 and not hud.shovel_mode
 				hud.cancel_selection()
 				if may_inspect and is_instance_valid(_guest_status):
@@ -1028,6 +1075,8 @@ func _handle_battle_click(pos: Vector2) -> void:
 	var orb = sim.pick_orb(pos)
 	if not orb.is_empty():
 		sim.collect_orb(orb)
+		if tutorial_active:
+			hud.refresh()
 		return
 	if hud.card_selected < 0 and not mobile and sim.shore.click(cell,pos): return
 	if hud.card_selected >= 0:
@@ -1237,6 +1286,39 @@ func _release_window_change() -> void:
 
 func save_settings() -> void:
 	_write_json(SETTINGS_PATH, settings)
+
+
+func loadout_template(index: int) -> Dictionary:
+	var templates = settings.get("loadout_templates", [])
+	if not (templates is Array) or index < 0 or index >= mini(templates.size(), LOADOUT_TEMPLATE_COUNT):
+		return {}
+	var entry = templates[index]
+	if not (entry is Dictionary) or not (entry.get("cards", []) is Array):
+		return {}
+	var cards := _template_cards(entry.get("cards", []))
+	if cards.is_empty():
+		return {}
+	var title := String(entry["name"]).strip_edges() if entry.get("name", null) is String else ""
+	return {"name": title.left(LOADOUT_TEMPLATE_NAME_LIMIT), "cards": cards}
+
+
+func store_loadout_template(index: int, title: String, ids: Array) -> bool:
+	if mobile or index < 0 or index >= LOADOUT_TEMPLATE_COUNT:
+		return false
+	var cards := _template_cards(ids)
+	if cards.is_empty():
+		return false
+	var templates: Array = []
+	for slot in LOADOUT_TEMPLATE_COUNT:
+		templates.append(loadout_template(slot))
+	templates[index] = {"name": title.strip_edges().left(LOADOUT_TEMPLATE_NAME_LIMIT), "cards": cards}
+	set_setting("loadout_templates", templates)
+	return true
+
+
+func _template_cards(ids: Array) -> Array:
+	var valid := ids.filter(func(id): return id is String and Content.PLANT_ORDER.has(id))
+	return _clean_loadout(valid)
 
 
 func save_progress() -> void:
@@ -2064,7 +2146,7 @@ func _handle_cli() -> void:
 			_qa_prep_level = clampi(int(arg.trim_prefix("--prep=")), 1,
 				Content.LEVELS.size())
 		if arg.begins_with("--lesson="):
-			tutorial_lesson = clampi(int(arg.trim_prefix("--lesson=")), 1, 3)
+			tutorial_lesson = clampi(int(arg.trim_prefix("--lesson=")), 1, 3 if mobile else 4)
 	for arg in args:
 		if arg.begins_with("--screen="):
 			var target = arg.trim_prefix("--screen=")
@@ -2330,7 +2412,12 @@ func _capture(path: String) -> void:
 
 
 func _notification(what: int) -> void:
-	if not mobile or ui_root==null:return
+	if not mobile:
+		if what == NOTIFICATION_WM_CLOSE_REQUEST and screen == "battle":
+			save_run()
+		return
+	if ui_root == null:
+		return
 	if what==NOTIFICATION_APPLICATION_PAUSED:
 		if sim!=null:
 			save_run()
@@ -2381,6 +2468,8 @@ func boss_lore_unlocked(id: String) -> bool:
 	return _night_ids(progress.get("cleared",[])).has(int(old.get(id,-1)))
 
 func active_skill_panel_enabled() -> bool:
+	if tutorial_active and tutorial_lesson == 4:
+		return true
 	return String(settings.get("active_skill_mode","both")) in ["panel","both"]
 
 func active_skill_right_enabled() -> bool:

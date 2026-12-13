@@ -352,6 +352,41 @@ def spirit_bead(ink):
     ink.star((63, 31), 7, "#fff5c2")
 
 
+def ember_ult(ink):
+    ink.glow((56, 40), (34, 17), "#ff7e2e", 184)
+    ink.line([(8, 41), (32, 39), (52, 40)], (255, 168, 72, 175), 3.6)
+    ink.polygon([(26, 36), (11, 20), (38, 28), (58, 36)], "#ef8c3b")
+    ink.polygon([(26, 44), (11, 60), (38, 52), (58, 44)], "#ef8c3b")
+    ink.material([(28, 40), (45, 24), (72, 20), (96, 33), (105, 40), (94, 49), (70, 58), (44, 54)],
+                 "#fff4b8", "#e8702e", "#742616", "#58281c", 7)
+    ink.ellipse(54, 28, 86, 51, "#ffc865")
+    ink.ellipse(63, 32, 87, 47, "#fff4ba")
+    ink.star((92, 40), 9.5, "#fff7cf")
+
+
+def mortar_ult(ink, tier):
+    heavy = tier >= 1
+    mega = tier >= 2
+    ink.glow((50, 41), (34 if mega else 28, 22 if mega else 16), "#e85428" if heavy else "#eb8c3a", 190 if mega else 156)
+    if mega:
+        _ring(ink, (58, 40), 40, 26, (255, 214, 114, 220), 2.2)
+    outline = [(14, 41), (32, 24), (62, 18), (93, 27), (106, 40), (93, 53), (62, 62), (32, 56)]
+    ink.material(outline, "#ffefb3" if mega else "#f7c275", "#b84a27" if heavy else "#9b5e36", "#3d2224", "#36201f", 6)
+    ink.line([(40, 24), (53, 35), (53, 47), (41, 56)], "#ffd68b", 3.4)
+    ink.line([(68, 21), (80, 34), (80, 46), (68, 59)], "#eb9a52", 3.2)
+    ink.line([(83, 31), (96, 36), (103, 40), (96, 44), (83, 49)], "#fff0ad", 2.2)
+    ink.line([(26, 39), (14, 34), (7, 40), (14, 46)], "#f0a452", 3.0)
+    ink.star((12, 40), 12 if mega else 9, "#ffe99a")
+
+
+def mortar_ult_frag(ink):
+    ink.glow((58, 40), (27, 15), "#f26b30", 160)
+    ink.material([(18, 44), (36, 28), (74, 24), (100, 39), (76, 56), (38, 52)],
+                 "#ffebaa", "#cb6233", "#642b23", "#4c2721", 6)
+    ink.line([(29, 43), (58, 36), (92, 39)], "#fff2be", 2.4)
+    ink.star((91, 39), 7.5, "#ffe49a")
+
+
 MODELS = [
     ("shooter", lambda tile: wooden_sign(tile, "shooter")), ("wall", millstone),
     ("lantern", lamp_cinder), ("umbrella", bone), ("cat", spirit_flame), ("lobber", dumpling),
@@ -367,6 +402,11 @@ MODELS = [
     ("frost-sign", lambda tile: wooden_sign(tile, "frost-sign")),
     ("sign-rain", lambda tile: wooden_sign(tile, "sign-rain")),
     ("seal", mandala), ("muzzle", muzzle), ("burst", ember_burst), ("incense", spirit_bead),
+    ("ember-ult", ember_ult),
+    ("mortar-ult", lambda tile: mortar_ult(tile, 0)),
+    ("mortar-ult-heavy", lambda tile: mortar_ult(tile, 1)),
+    ("mortar-ult-mega", lambda tile: mortar_ult(tile, 2)),
+    ("mortar-ult-frag", mortar_ult_frag),
 ]
 
 

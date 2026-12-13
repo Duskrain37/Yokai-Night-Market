@@ -2,6 +2,7 @@
 ## Rendering only reads these states; pausing and speed changes cannot desynchronise it.
 extends RefCounted
 
+const ShopTerrain = preload("res://scripts/endless_shop_terrain.gd")
 const LIFT_DURATION := 2.4
 const LIFT_FIRST := 70.0
 const LIFT_PERIOD := 40.0
@@ -35,6 +36,8 @@ func _init(owner) -> void:
 func platform_group(col: int, row: int) -> int:
 	var s = owner_ref.get_ref()
 	var clock: float = s.time if s != null else 0.0
+	if s != null and ShopTerrain.has_cell(s, "skywalk", col, row):
+		return -1
 	for group in 2:
 		var start := platform_start(group,clock)
 		if row >= int(start.y) and row < int(start.y)+3 and col+.5 >= start.x and col+.5 < start.x+4: return group
@@ -92,6 +95,8 @@ func present(plant) -> bool:
 	var s = owner_ref.get_ref()
 	if plant == null or plant.dead or s == null:
 		return false
+	if ShopTerrain.active(s, "sky_cloud_cable"):
+		return true
 	var producer: bool = plant.def.get("role", "") in ["产能", "终极产能"]
 	if s.lantern_realm_tier >= 2 and plant.type == "vow-toad" and plant.toad_mode == "hoard":
 		producer = true
@@ -111,9 +116,17 @@ func placement(col: int, row: int) -> String:
 	match String(s.level.get("map", "")):
 		"sky":
 			if col >= 6: return ""
-			if platform_group(col, row) < 0: return "这里没有浮台，不能安置草木"
+			if ShopTerrain.has_cell(s, "skywalk", col, row): return ""
+			var group := platform_group(col, row)
+			if group < 0: return "这里没有浮台，不能种植草木"
+			if s.endless_active and not s.endless_shop.get("terrain", {}).get("skywalk", {}).is_empty():
+				var local := roundi(col - platform_start(group, s.time).x)
+				for patrol_column in range(local, local + 3):
+					if ShopTerrain.has_cell(s, "skywalk", patrol_column, row):
+						return "浮台滑过时会碰到悬石，不能在这里种植"
 		"theatre":
-			if col in [6,7]: return "这里是斜巷，要留给过路的客人"
+			if col in [6,7] and not ShopTerrain.has_cell(s, "balconies", col, row):
+				return "这里是戏班的通道，不能种植草木"
 	return ""
 
 func tick(_dt: float) -> void:
@@ -160,7 +173,7 @@ func tick(_dt: float) -> void:
 			if (last_batch and event_group != group) or (s.boss != null and s.boss.alive() and s.time-market_last_at >= 45.0):
 				event_group = group; market_last_at = s.time
 				begin_market(s.rng.randi_range(0, 2))
-				s.sfx("bell"); s.banner = {"text": "三灯将明 · 六路客潮加剧" if market_all else "市灯将明 · 客潮循光而来", "t": 4.0, "max": 4.0}
+				s.sfx("bell"); s.banner = {"text": "三灯将亮 · 六行来客增多" if market_all else "市灯将亮 · 恶客会涌向亮灯的两行", "t": 4.0, "max": 4.0}
 
 func _begin_theatre(sequence: int) -> void:
 	var s = owner_ref.get_ref()
@@ -169,7 +182,10 @@ func _begin_theatre(sequence: int) -> void:
 	event_mode = "guide" if sequence % 2 == 0 else "haste"
 	event_pair = s.rng.randi_range(0, 2); guide_up = event_pair % 2 == 0; routed = 0; hastened = 0
 	s.sfx("bell")
-	s.banner = {"text": "巷灯转向 · 戏班将引客借道" if event_mode == "guide" else "催场锣起 · 巷中脚步将急", "t": 4.0, "max": 4.0}
+	var message := "巷灯转向 · 戏班将引恶客换行" if event_mode == "guide" else "催场锣响 · 恶客将在斜巷中加速"
+	if event_mode == "haste" and ShopTerrain.active(s, "theatre_charter"):
+		message = "包场点戏 · 戏班本次不会催场"
+	s.banner = {"text": message, "t": 4.0, "max": 4.0}
 
 func attach(plant) -> void:
 	var s = owner_ref.get_ref()
@@ -199,11 +215,18 @@ func sync_platforms() -> void:
 		_position_plant(plant)
 		s.cells[plant.row][plant.col]=plant
 	for row in 6:
-		for col in 6:s.tiles[row][col].kind="cloud-platform" if platform_group(col,row)>=0 else "walkway"
+		for col in 6:
+			if ShopTerrain.has_cell(s, "skywalk", col, row):
+				s.tiles[row][col].kind = "land"
+			else:
+				s.tiles[row][col].kind = "cloud-platform" if platform_group(col,row)>=0 else "walkway"
 
 func pick_cell(point: Vector2) -> Vector2i:
 	var s = owner_ref.get_ref()
 	if s == null or s.level.get("map","")!="sky": return Geo.screen_cell_at(point,s.rows if s!=null else 6)
+	var flat_cell := Geo.screen_cell_at(point, s.rows)
+	if ShopTerrain.has_cell(s, "skywalk", flat_cell.x, flat_cell.y):
+		return flat_cell
 	var state := lift_state(s.time)
 	# Inverse-project each moving surface, including the visible lower cloud deck.
 	var order: Array = [0,1] if float(state.a)>=float(state.b) else [1,0]
@@ -215,8 +238,7 @@ func pick_cell(point: Vector2) -> Vector2i:
 		var row := floori((flat.y-Geo.BOARD_Y)/Geo.cell_h(s.rows))
 		if row>=int(start.y) and row<int(start.y)+3 and local_x>=0 and local_x<4:
 			return Vector2i(roundi(start.x+floori(local_x)),row)
-	var cell := Geo.screen_cell_at(point,s.rows)
-	return cell if cell.x>=6 else Vector2i(-1,-1)
+	return flat_cell if flat_cell.x>=6 else Vector2i(-1,-1)
 
 func cell_polygon(col: int,row: int) -> PackedVector2Array:
 	var s = owner_ref.get_ref()
@@ -252,12 +274,15 @@ func passage_contains(z) -> bool:
 
 func haste_applies(z) -> bool:
 	var s = owner_ref.get_ref()
-	return s != null and s.level.get("map", "") == "theatre" and event_mode == "haste" and event_active() and passage_contains(z) and z.boss_role.is_empty()
+	return (s != null and s.level.get("map", "") == "theatre" and event_mode == "haste" and event_active()
+		and not ShopTerrain.active(s, "theatre_charter") and passage_contains(z) and z.boss_role.is_empty())
 
 func haste_multiplier(z) -> float:
 	return (2.0 if owner_ref.get_ref().factor("troupe_fervor") > 0 else 1.5) if haste_applies(z) else 1.0
 
 func route_damage_multiplier() -> float:
+	if ShopTerrain.active(owner_ref.get_ref(), "theatre_charter"):
+		return 1.0
 	return .25 if owner_ref.get_ref().factor("troupe_fervor") > 0 else .5
 
 func try_route(z) -> void:
@@ -306,7 +331,10 @@ func begin_market(pair: int) -> void:
 				lamp_cutoff_strengths[old_pair]=float(lamp_pose(old_pair).light)
 				lamp_cutoffs[old_pair]=s.time
 	market_count += 1
-	market_all = s.factor("lamp_crowd") > 0 and market_count % 3 == 0
+	var picked := ShopTerrain.active(s, "market_pick_lamps")
+	if picked:
+		pair = clampi(int(s.endless_shop.get("targets", {}).get("market_pick_lamps", 0)), 0, 2)
+	market_all = not picked and s.factor("lamp_crowd") > 0 and market_count % 3 == 0
 	market_base_count = 0
 	market_lane_cursor = pair * 2
 	market_pair=pair;event_start=s.time

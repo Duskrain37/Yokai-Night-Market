@@ -1,6 +1,8 @@
 ## One geometry for drawing and picking: skill markers → shell → body.
 extends RefCounted
 
+static var _desktop := not OS.has_feature("android") and not "--mobile" in OS.get_cmdline_user_args()
+
 static func foot(plant, rows: int) -> Vector2:
 	var result := Geo.to_screen(plant.pos + Vector2(0, Geo.cell_h(rows) * 0.3), rows) + Vector2(0,plant.cloud_drop)
 	if plant.transplant_progress<1:
@@ -24,6 +26,8 @@ static func upgrade_rect(plant, rows: int) -> Rect2:
 
 static func body_rect(plant, rows: int) -> Rect2:
 	var h := height(plant, rows)
+	if _desktop and plant.type == "ultimate-cat":
+		return Rect2(foot(plant, rows) - Vector2(h * .52, h * .62), Vector2(h * 1.04, h * .62 + 12))
 	return Rect2(foot(plant, rows) - Vector2(h * 0.40, h), Vector2(h * 0.8, h + 12))
 
 static func shell_rect(plant, rows: int) -> Rect2:

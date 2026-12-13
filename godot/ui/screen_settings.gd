@@ -6,6 +6,7 @@ extends Control
 const Art = preload("res://ui/market_art.gd")
 
 const Build = preload("res://data/build_info.gd")
+const Nightmare = preload("res://data/nightmare.gd")
 
 var game = null
 
@@ -13,45 +14,45 @@ const PAGES := ["战斗与操作", "显示", "声音", "键位"]
 
 const ROWS := {
 	0: [
-		{"key":"active_skill_mode","label":"草木主动技能释放方式","note":"可开启一种或两种；右键点击模型中下部技能图标直接施放","options":[["panel","进化面板"],["right","右键图标"],["both","两种都开"]]},
+		{"key":"active_skill_mode","label":"怎样使用主动技能","note":"可以在草木面板点击技能，也可以用右键点击草木身上的技能图标。","options":[["panel","进化面板"],["right","右键图标"],["both","两种都开"]]},
 		{"key": "difficulty", "label": "难度",
-			"note": "开局前选好；换过之后，从下一夜开始按新难度来。噩梦可以在备战时另选因子",
+			"note": "请在开战前选择。选噩梦后，还可以在备战时设置噩梦因子。",
 			"options": [["easy", "初月"], ["normal", "常夜"], ["hard", "沉夜"], ["nightmare", "噩梦"]],
 			"lock_in_run": true},
 		{"key": "auto_collect", "label": "自动拾取香火",
-			"note": "开启后香火落地一会儿自动收下",
+			"note": "开启后，普通香火落地时会按设定的时间自动收下。",
 			"options": [[true, "开"], [false, "关"]]},
 		{"key": "collect_delay", "label": "拾取延迟",
-			"note": "自动拾取开启后，落地到收取的等待",
+			"note": "设置香火落地后多久自动收下。",
 			"options": [[0.0, "立即"], [3.0, "3 秒"]], "requires": "auto_collect"},
 		{"key": "quick_wave", "label": "快速唤波",
-			"note": "开启后右侧出现「唤波」按钮，提前放下一波",
+			"note": "开启后可以用右侧的「唤波」按钮，提前叫来下一拨恶客。",
 			"options": [[true, "开"], [false, "关"]]},
 		{"key": "cheats", "label": "作弊菜单",
-			"note": "开启后局内出现「作弊」按钮；训练场一直可用",
+			"note": "开启后，战斗中会显示「作弊」按钮。训练场随时可以用。",
 			"options": [[true, "开"], [false, "关"]]},
 	],
 	1: [
-		{"key":"combat_numbers","label":"伤害和治疗数字显示","note":"显示实际伤害与治疗；连续效果汇总跳动，香火提示照常显示","options":[["off","关闭"],["small","小"],["medium","中"],["large","大"]]},
-		{"key": "reduced_motion", "label": "界面动态", "note": "减少环境飘动和界面过渡，战斗动作照常呈现", "options": [[false, "完整"], [true, "减少"]]},
+		{"key":"combat_numbers","label":"伤害和治疗数字","note":"数字显示实际损失或恢复的气血，连续的效果可以合并显示。香火提示照常显示。","options":[["off","关闭"],["small","小"],["medium","中"],["large","大"]]},
+		{"key": "reduced_motion", "label": "界面动态", "note": "选择「减少」会减弱场景动效和界面切换时的动效。", "options": [[false, "完整"], [true, "减少"]]},
 		{"key": "resolution", "label": "窗口分辨率",
-			"note": "F11 切换全屏；窗口尺寸自动保存。",
+			"note": "按 F11 切换全屏与窗口。游戏会记住窗口大小。",
 			"options": [["auto", "全屏"], ["window", "记忆窗口"], ["2560x1600", "2560×1600"],
 				["1920x1080", "1920×1080"], ["1280x720", "1280×720"]]},
 		{"key": "ui_text_size", "label": "界面字号",
 			"note": "放大界面文字，可在战斗中切换",
 			"options": [["normal", "标准"], ["medium", "较大"], ["large", "最大"]]},
 		{"key": "tier_shapes", "label": "阶别附加形状",
-			"note": "低阶圆形、中阶菱形、高阶三角形",
+			"note": "初阶显示圆形，中阶显示菱形，高阶显示三角形。",
 			"options": [[true, "开"], [false, "关"]]},
 		{"key": "show_text_hints", "label": "战斗文字提醒",
-			"note": "在旗帜下方显示当前局势和恶首提示",
+			"note": "在左侧进度栏下方显示战局提示。",
 			"options": [[true, "开"], [false, "关"]]},
 		{"key": "show_grid", "label": "场内描格子",
-			"note": "关掉后棋盘不再画每一格的线，只留台面外框",
+			"note": "可以显示每格的轮廓，也可以只显示棋盘的外框。",
 			"options": [[true, "描格"], [false, "不描"]]},
 		{"key": "health_bars", "label": "战场血条",
-			"note": "显示草木和恶客的血量；恶客另有护具，可附带数值",
+			"note": "可以显示草木和恶客的气血条，并附上数字。恶客有护具时也会显示护具。",
 			"options": [["off", "不显示"], ["bar", "血条"], ["barText", "血条+数值"]]},
 	],
 	2: [
@@ -156,6 +157,14 @@ func _build() -> void:
 		first = false
 		list.add_child(Ui.spacer(12))
 		list.add_child(_row(row))
+		if String(row.key) == "difficulty" and not game.mobile and String(game.settings.difficulty) != "nightmare":
+			var inactive := Nightmare.inactive_copy(Dictionary(game.settings.get("nightmare_factors", {})), {},
+				String(game.settings.difficulty))
+			if not inactive.is_empty():
+				var notice := Ui.label(inactive, 14, Ui.TEXT_DIM)
+				notice.name = "InactiveNightmareFactors"
+				notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				list.add_child(notice)
 		list.add_child(Ui.spacer(12))
 
 
@@ -174,7 +183,7 @@ func _row(row: Dictionary) -> Control:
 	label_col.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	top.add_child(label_col)
 	label_col.add_child(Ui.strong(String(row["label"]), 19, Ui.TEXT))
-	var note := Ui.label(String(row["note"]), 14, Ui.TEXT_FAINT)
+	var note := Ui.label(String(row["note"]), 14, Ui.TEXT_FAINT) if game.mobile else Ui.explanation(String(row["note"]), 17, Ui.TEXT_DIM)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.custom_minimum_size = Vector2(240, 0)
 	label_col.add_child(note)

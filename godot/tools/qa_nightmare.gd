@@ -29,6 +29,13 @@ func run():
   check("噩梦数量血量乘区档%d"%tier,is_equal_approx(s.difficulty_mult().hp,expected) and is_equal_approx(s.difficulty_mult().count,expected))
  check("普通难度忽略因子",fresh({"swarm":3},5,"normal").factor_points()==0)
  check("非恶首关过滤专属因子",Rules.sanitize({"twins":1,"boss_power":2,"rush":1},Content.get_level(1))=={"rush":1})
+ var draft := {"twins":1,"dim":2,"cloud_silence":1}
+ var street_note := Rules.inactive_copy(draft,Content.get_level(1),"nightmare")
+ check("切换地图逐项说明因子停用原因",street_note.contains("双煞同临") and street_note.contains("没有关底恶首") and street_note.contains("云中绝香") and street_note.contains("仅在云灯渡") and not street_note.contains("残灯锁香"))
+ var sky := Content.get_level(Content.level_id_for(6,4))
+ check("回到适用关卡自动启用保留的因子",Rules.inactive_copy(draft,sky,"nightmare").is_empty() and Rules.sanitize(draft,sky)==draft)
+ var easy_note := Rules.inactive_copy(draft,Content.get_level(1),"easy")
+ check("换难度逐项列出保留的因子",easy_note.contains("只在噩梦难度") and easy_note.contains("双煞同临") and easy_note.contains("残灯锁香") and easy_note.contains("云中绝香"))
  check("因子分数不是档位之和",Rules.points({"loss":2,"one_path":1,"price":2})==7)
  for tier in [1,2]:
   var s:=fresh({"dim":tier});var cap: int=[0,1000,750][tier];var before: int=s.sun
@@ -117,10 +124,58 @@ func run():
  check("局外包含噩梦选项",buttons(game.screen_node,"噩梦").size()==1)
  game.settings.nightmare_info_seen=false;game.screen_node._set_option("difficulty","nightmare");await settle()
  check("首次选择噩梦自动说明",game.settings.nightmare_info_seen and game.screen_node.get_children().any(func(n):return n is AcceptDialog))
+ game.settings.nightmare_factors={"twins":1,"dim":2,"cloud_silence":1,"no_ash":1};game.show_prep(1);await settle();game.screen_node.skip_cinema();await settle()
+ var prep = game.screen_node
+ check("备战显示停用因子的名称和地图原因",prep._inactive_factors.visible and prep._inactive_factors.text.contains("双煞同临") and prep._inactive_factors.text.contains("仅在云灯渡"))
+ prep._picked=["lantern","bomb"];prep._refresh()
+ var bomb = prep._roster_nodes.filter(func(card):return card.plant_id=="bomb")[0]
+ check("禁用草木留在名册并说明原因",bomb.visible and bomb.chosen and bomb.tooltip_text.contains("灰契封炉") and prep._slot_nodes[1].tooltip_text.contains("点此取下"))
+ prep.toggle_plant("bomb")
+ prep.toggle_plant("bomb")
+ check("已选的禁用草木可取下，取下后不能加回",not prep._picked.has("bomb") and not bomb.chosen and bomb.mouse_default_cursor_shape == Control.CURSOR_FORBIDDEN)
+ game.show_menu();game.open_settings();await settle()
+ game.screen_node._set_option("difficulty","easy");await settle()
+ check("难度切换后显示原因并保持因子草稿",texts(game.screen_node).contains("只在噩梦难度") and texts(game.screen_node).contains("云中绝香") and int(game.settings.nightmare_factors.cloud_silence)==1)
+ game.set_setting("difficulty","nightmare")
+ game.show_prep(Content.SPECIAL_ID);await settle();game.screen_node.skip_cinema();await settle()
+ prep=game.screen_node
+ var seen: Array=Array(game.progress.get("chapter_guides",[])).duplicate()
+ prep.find_child("MapRules",true,false).pressed.emit();await settle()
+ var guide=prep.get_node("ChapterGuide")
+ check("鬼市深处复用地图规则弹窗，且内容属于特殊关",guide.preview and guide.special and texts(guide).contains("三十二大波") and not texts(guide).contains("石闸") and buttons(guide,"关闭").size()==1 and buttons(guide,"先去训练场试试").is_empty())
+ buttons(guide,"关闭")[0].pressed.emit();await settle()
+ check("查阅地图不改变已读状态或离开备战",Array(game.progress.get("chapter_guides",[]))==seen and game.screen=="prep" and not prep.has_node("ChapterGuide"))
+ game.show_prep(1);await settle();game.screen_node.skip_cinema();await settle()
+ prep=game.screen_node
+ game.settings.erase("loadout_templates")
+ var selection := ["bomb","shooter","lantern","wall","bell","censer","cat","needle","lobber"]
+ prep._picked=selection.duplicate();prep._refresh()
+ prep.find_child("LoadoutTemplates",true,false).pressed.emit();await settle()
+ var templates=prep.get_child(prep.get_child_count()-1)
+ check("旧存档直接显示五个空模板",templates._rows.size()==5 and templates._rows.all(func(row):return row.use.disabled) and game.loadout_template(5).is_empty())
+ templates._rows[0].title.text="河桥开局"
+ templates._ask_save(0);await settle()
+ var saved_settings: Dictionary=game._read_json(game.SETTINGS_PATH)
+ check("保存模板的名称和卡牌顺序写入本机设置",saved_settings.loadout_templates[0]=={"name":"河桥开局","cards":selection})
+ templates._rows[0].title.text="余香防线"
+ templates._rename(0)
+ check("改名保留原来的卡牌",game.loadout_template(0)=={"name":"余香防线","cards":selection})
+ templates.cards=["cat"]
+ templates._ask_save(0);await settle()
+ var overwrite=templates.get_child(templates.get_child_count()-1)
+ check("覆盖已有模板需确认",overwrite is ConfirmationDialog and game.loadout_template(0).cards==selection)
+ overwrite.canceled.emit();await settle()
+ game.settings.nightmare_factors={"light_pack":2,"no_ash":1}
+ prep._picked=["lantern"];prep._refresh()
+ templates._rows[0].use.pressed.emit();await settle()
+ check("应用模板保留顺序并同时报告灰烬与卡数限制",prep._picked==selection and prep._warning.text.contains("灰契封炉") and prep._warning.text.contains("最多允许带 8 张"))
+ prep._start()
+ check("应用模板不绕过正常开战限制",game.screen=="prep" and prep._picked==selection)
+ game.settings.erase("loadout_templates")
  game.settings.nightmare_factors={"twins":1,"dim":2};game.show_prep(5);await settle();game.screen_node.skip_cinema();await settle()
  check("噩梦备战显示因子入口",texts(game.screen_node).contains("噩梦因子 · 4"))
  var picker=load("res://ui/nightmare_panel.gd").new();picker.game=game;picker.level=Content.get_level(1);game.screen_node.add_child(picker);await settle()
- check("非恶首备战没有专属词条",not texts(picker).contains("恶首逞威") and not texts(picker).contains("呼朋引伴"))
+ check("非恶首备战保留已选专属因子并说明停用",not picker._lines.has("boss_power") and picker._lines.twins[0].text.contains("本局未启用") and picker._lines.twins[1].text.contains("没有关底恶首") and picker._lines.twins[3].disabled and not picker._lines.twins[2].disabled)
  picker.queue_free();game.start_battle(5,["lantern","shooter"]);await settle()
  check("因子随开战传入",game.sim.factor("twins")==1 and game.sim.factor("dim")==2)
  game.open_settings();await settle()

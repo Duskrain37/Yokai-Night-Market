@@ -1,610 +1,970 @@
 {
   "strategy": "recommended-v2",
   "strategy_sha256": "20ecd6a6b83f4ada8152a1a930414da8f8fb05dc3b11bc8325dd59a7bfe98393",
-  "content_sha256": "6de2e09acb2922d153dd7eda14a0c905aca10e9d342e720a606a6f59637054cf",
+  "content_sha256": "719b38b190c639354e534a78013f59ac546ff48024fbca0b85da9a66c8057fee",
   "seed": 7,
   "dt": 0.03333333333333333,
-  "scope": "Fixed prior placement policy with display taxonomy frozen by plant ID. v061 mechanics reviewed: nightmare night9 changes lost -> won; no difficulty or economy altered to force outcomes. Bot does not cast active skills. Not proof of human full completion.",
+  "scope": "PC 主线四十夜，四档难度。按清场 0.2 秒后续拨的规则记录。结果用于固定策略回归。",
   "runs": {
     "easy:1": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "edfb35cc42e5062312e52c4f0dc3171bbd2cf88b125964607b0f91fd53a7c3b1"
+      "max_seconds": 600.0,
+      "spawn_trace": "821976abdc97a7e54373d9373c8a4c6289f89ff34d2692711599bdeb028abf23"
     },
     "easy:2": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "f8d45b2663da10829b1f070029e7f6f3a4ff250352ac3fd6b60f30882eeaf8c6"
+      "max_seconds": 600.0,
+      "spawn_trace": "529d705b893bf950f20ece9706e511b178cba7aa68412b2f77665074ef29f6f8"
     },
     "easy:3": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "888608121037edfcc18943d41df14d8372633f75090a74bea6770d74457aaa84"
+      "max_seconds": 600.0,
+      "spawn_trace": "bbaaaf5f1b551497ba520012af2a5a4b238338dfe6ffe6f9dcd5fe22dff9fbb3"
     },
     "easy:4": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "7dce8ddfad528894aba93bdd063032e427af43f2d419d0b2a2a922bf1463e2c6"
+      "max_seconds": 600.0,
+      "spawn_trace": "2f0554a62873fd8e5021ee322d487fd2028802383e0083d43c2662bc89471688"
     },
     "easy:5": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "d5e290a22a354e2611560ac7521494edf94650831d5c872d3475acad039763ec"
+      "max_seconds": 600.0,
+      "spawn_trace": "0022f266207d9d8a664540dfbc2b0f918aa177037526ac045824554f378ffba7"
     },
     "easy:6": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "f91444435a30797caef6ad8a02f4ae74342b612140f79815f1a928d1fd795bf7"
+      "max_seconds": 600.0,
+      "spawn_trace": "01b98f9da2584719e93964f69198286c7ce3db2efa3bdc17ad8509c1e052a5c3"
     },
     "easy:7": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "b15a3e0c2f3c36823bdcafff995b362c463b31823f6bafec77af5799eab8e5ef"
+      "max_seconds": 600.0,
+      "spawn_trace": "cd3f37411310a5b8805372102c3e5065d7fd5b7dfc504c4917629d766191fb4d"
     },
     "easy:8": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "182bb7e35c457cb73478253f79103c02bd29d672ae59da0825980287a2cb5b7c"
+      "max_seconds": 600.0,
+      "spawn_trace": "4e1796392dba69dbb889b89c1d742e8a7d455fa10284180d7d5884c826a0bf17"
     },
     "easy:9": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "a882e581ee0505fac887b952f57b6769463d15313b8171ba60fc34f15b6b548d"
+      "max_seconds": 600.0,
+      "spawn_trace": "ba14365f2a997b11457b057035581e15d750c81977be2bee40448b67f3548919"
     },
     "easy:10": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "57d1df7c554f6a1abe02f385be7543b69c94f9f9171c345741cd6e1edcefbb74"
+      "max_seconds": 600.0,
+      "spawn_trace": "954eb5f6ff4dde4e05b1081ecca21cdf6560ac95f523e7bae465c1a012822027"
     },
     "easy:11": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "db0dd465a7799a664497eed1b5c6cbce22b9c6abaaeb72985ab765e32921a3f1"
+      "max_seconds": 600.0,
+      "spawn_trace": "790e8ee9444bdf53c3b0646b19b627c2655a56bbda0183cddd9a497fc7d8714b"
     },
     "easy:12": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "2b048e0a2ec5a8848f77e6ff3b4a9a161c665a531a6fae577632399de23c1bf0"
+      "max_seconds": 600.0,
+      "spawn_trace": "9b9458eb4061383d4842bd33a0c12c7ebbf329a17763b6ec9171fafe5debe0e1"
     },
     "easy:13": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "85b8aa30d5ebd6ef75b22e2c20f1add7e8f8eb513befe020687ab8d0b508710d"
+      "max_seconds": 600.0,
+      "spawn_trace": "b3d8a0d76bab11ded035e4a7b89123147193ded17f108ffd496c464ab8801c04"
     },
     "easy:14": {
-      "outcome": "won",
-      "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "f6021b42e9b8bdc9d188f815290370864d9631e650caa4354086716e72699b09"
+      "outcome": "lost",
+      "won": false,
+      "max_seconds": 600.0,
+      "spawn_trace": "027520633716517756d4737cb33e2d1aeef82a092ab4ff67ad63a68253dfa0aa"
     },
     "easy:15": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "1d0671768ef9042d2d56321201945e1b382e6c05648da615223a036d5bec8d7b"
+      "max_seconds": 600.0,
+      "spawn_trace": "d8266fc8a188ff34fb8428ed75bc9b47ba1fd253b5d2e1d69adc692c6d0b47aa"
     },
     "easy:17": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "65df1d2bfc8a6a5af9f13a704c2c40e6c344c6c0a30d077dc50e1dc4ae027065"
+      "max_seconds": 600.0,
+      "spawn_trace": "8d6cbfdfc13b3374ac225ed7d06a5a47dc203dd7f4d320152e9da5a2ee8afb34"
     },
     "easy:18": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "2b75e8cd4a9b269b2277758c0735a16a664622324566ac8904f32b12d653afff"
+      "max_seconds": 600.0,
+      "spawn_trace": "675f7e7fb297665b0ff6aaa8bb41f5bbd1ca9573c68d9bb78af6150e5da10b28"
     },
     "easy:19": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "54a0001fe04f33329d47b72e7cceb15368339589e369a0f571d59628655d20f8"
+      "max_seconds": 600.0,
+      "spawn_trace": "d5ed8fd73565d6c78342668a444363efe1e20fc2d1c7bcdc5d6ff49a43a57784"
     },
     "easy:20": {
-      "outcome": "lost",
-      "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "79a562ed23cd7d737117541551d6c36f36e49ec6665dd3d7d0726419fada9977"
+      "outcome": "won",
+      "won": true,
+      "max_seconds": 600.0,
+      "spawn_trace": "663dff2c9b441b2079e762dfb480dd2bfb9845ee7d31c0ba94b2d205a06cf0c7"
     },
     "easy:21": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 780,
-      "spawn_trace": "173af4c758a491ddbfa406928aacbea066c47f97a254ed8a525d25425cffc2d8"
+      "max_seconds": 600.0,
+      "spawn_trace": "77b1ec6c530aa3ec313d38c4a6c07be58d4821df9518309bc2497bd1c6ad08fc"
     },
     "easy:22": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "02ce635d363c0bf781eb38f24e1eb32fb28c788bfc8383b6b1f5212ab88a2c3b"
+      "max_seconds": 600.0,
+      "spawn_trace": "cc69740540b218518ee5a15955dd0cf3fde244bfcbacf50ad0256a6fd494c2d2"
     },
     "easy:23": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "ba9cd5b869cabdcddb43954de5f90518a5c4e690904c6c2597f053f637371c7f"
+      "max_seconds": 600.0,
+      "spawn_trace": "1638329dee42bf7a3d01d58b65d30fac74cb25a9005a12caf5aacd56c1da6113"
     },
     "easy:24": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "8f326e792f289c5ed06532c821d2768391a4bc4e27378b058513b87197e89dac"
+      "max_seconds": 600.0,
+      "spawn_trace": "19a31d604048bd5147cf18f769c772c69da53f7b83d5622be95715c39236f17a"
     },
     "easy:25": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "9f32b89ae1241cab8740d5a7f352fd3073f66f01d288db14e02711dfa4a45f0b"
+      "max_seconds": 600.0,
+      "spawn_trace": "807e3adc8773ff6a60d8c80c3625e08f449790074a0af98b3ad34d5710cf49cb"
     },
     "easy:26": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "0f10229376ec4b783c24d707ff48e9c63d46fcbada1ac243497faef418c42803"
+      "max_seconds": 600.0,
+      "spawn_trace": "b898a6fea383ffcb37c703a2cc27a3aa3a15054f45f385792fff702adbcf7e27"
+    },
+    "easy:27": {
+      "outcome": "won",
+      "won": true,
+      "max_seconds": 600.0,
+      "spawn_trace": "bed68759143b628a7803a4e696046a2aed5d103c25baceb44cf0f9e5b92eae41"
+    },
+    "easy:28": {
+      "outcome": "won",
+      "won": true,
+      "max_seconds": 600.0,
+      "spawn_trace": "e97db7316e9e78b7f6305017a754b48679f32e7949e53b1bcf3986b3cc2710e2"
+    },
+    "easy:29": {
+      "outcome": "lost",
+      "won": false,
+      "max_seconds": 600.0,
+      "spawn_trace": "1e57c08ac3d5dd61b78559e1a6289b63204ecde67632015e33e14fea4cc12399"
+    },
+    "easy:30": {
+      "outcome": "lost",
+      "won": false,
+      "max_seconds": 600.0,
+      "spawn_trace": "344994ec596aa4db27634595b516b1d2ef37a7f59fe8c8eb3f43e86a9a0d51e9"
+    },
+    "easy:31": {
+      "outcome": "lost",
+      "won": false,
+      "max_seconds": 600.0,
+      "spawn_trace": "71a5ab1a87009ac2d59b08a1bd3e990e79b71a4e01d213e349e55762748999ec"
+    },
+    "easy:32": {
+      "outcome": "won",
+      "won": true,
+      "max_seconds": 600.0,
+      "spawn_trace": "87cf03b7a58c4b7822bd5453b42b497ef418ddf203526e2f1c573258bea6f223"
+    },
+    "easy:33": {
+      "outcome": "won",
+      "won": true,
+      "max_seconds": 600.0,
+      "spawn_trace": "9c6af67b61cc9eff26e160887ca59f7a1ad6c20e88f948c5f39e69b9ff986040"
+    },
+    "easy:34": {
+      "outcome": "won",
+      "won": true,
+      "max_seconds": 600.0,
+      "spawn_trace": "fb71ff1d81836ee3ca2c92f219fa6f696dc66d4e9c6ffd5728ba5e00151ec2b1"
+    },
+    "easy:35": {
+      "outcome": "won",
+      "won": true,
+      "max_seconds": 600.0,
+      "spawn_trace": "5d86cb5b76cc024aa242a91fa087b8622ac67fa21cf13c1f45f77b14f5d7c870"
+    },
+    "easy:36": {
+      "outcome": "lost",
+      "won": false,
+      "max_seconds": 900.0,
+      "spawn_trace": "68dd25da30f2c0f50574ba4fc921620fc4f672c575b4e555896faa58b461bb0e"
+    },
+    "easy:37": {
+      "outcome": "won",
+      "won": true,
+      "max_seconds": 600.0,
+      "spawn_trace": "b0515a7b0ca5288af80f9a0cb3421f57e3d2d513a6cf0aebfa02a5beb6e84f50"
+    },
+    "easy:38": {
+      "outcome": "won",
+      "won": true,
+      "max_seconds": 600.0,
+      "spawn_trace": "95d28060a7d1bbf7b66baa1720d521438651801d6a1815074d5984ae40eeb9d9"
+    },
+    "easy:39": {
+      "outcome": "won",
+      "won": true,
+      "max_seconds": 600.0,
+      "spawn_trace": "e005217eabc8cf4f595c196f68e3304166aecb57ba557328c8f7d6d4a56b8d99"
+    },
+    "easy:40": {
+      "outcome": "won",
+      "won": true,
+      "max_seconds": 600.0,
+      "spawn_trace": "7999bf3a3b82c729781fdd31aded086943aa1a761cf9511987b1985accb0a43b"
+    },
+    "easy:41": {
+      "outcome": "lost",
+      "won": false,
+      "max_seconds": 1020,
+      "spawn_trace": "d4a99a4e306d2affa9890b1e2c9e3ee1da13c43be32af5aa93711d2105240575"
     },
     "normal:1": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "4ae9a2450f4233dc8210c840b29570383486786e19ef6911eeffd57e5f563cea"
+      "max_seconds": 600.0,
+      "spawn_trace": "81e6f73e5ed4104ab7ec4395c195e8e6762d4c73de62571c1e4cb773e81419e2"
     },
     "normal:2": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "2e2c1f74468839d8e7f6fa85bc840565d9533b2171a3a13af43f4754bea3e2dd"
+      "max_seconds": 600.0,
+      "spawn_trace": "2ada2bb51b48dee7ce7568bd46d0a0554b9d8e24d0dffb87f529cff8958a7986"
     },
     "normal:3": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "da40ee0dcee510ceda2fcb0d0ceb56a25314ff1053818979bde4f6b39cf91502"
+      "max_seconds": 600.0,
+      "spawn_trace": "7db963b3b2443fdc08cefce528c1296d91c268e87a208b5df44602aa1c085ba9"
     },
     "normal:4": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "5b2e19ec2a0e80c2388e5429e26b6d9f6797d1e4331edb614f792da932e60a7b"
+      "max_seconds": 600.0,
+      "spawn_trace": "778f24b781fb07c8dfe7c549be5a268acc1b542c346f4924cd58664b9d3a72bb"
     },
     "normal:5": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "dfe62b1876e5f31457a2717fbf618bf9864cc354c7173e9a0f0f45e1071790a8"
+      "max_seconds": 600.0,
+      "spawn_trace": "b0d68fe8c5c81853ea80443bbd30a7f3c04bc6fb7ec29da4064449ad206aa308"
     },
     "normal:6": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "1a8ca25c754bfeb8d6ca8e7d1b28f8e3babc1df670f0a3bc8e77470fcdcdc0a9"
+      "max_seconds": 600.0,
+      "spawn_trace": "235f67163c66fcf6d9da7b60da4a36e16e6549951601b03eb05ae85db80a1370"
     },
     "normal:7": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "6b90decf8593d1cd8c3ed60c2b344674cebb34d099d2324c1325381bc953b03b"
+      "max_seconds": 600.0,
+      "spawn_trace": "d4fb4e8216d5234e17bd5deceefba4b6aab668ad1d74a88ed495fc324400c0a1"
     },
     "normal:8": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "3c9b8b4df8a26651f709b80dc022df5292f7c664c28d0af758d7eeea7bac8c12"
+      "max_seconds": 600.0,
+      "spawn_trace": "8d899b400b317d23fd71840506e29181d011220e99c0eeed3ddbfe532a2cd2a7"
     },
     "normal:9": {
-      "outcome": "won",
-      "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "9d0483f9ea8326973bb39d6b6202ec022b10807315aefd80c6311e90636058d6"
-    },
-    "normal:10": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "e87f131fc489e5bc4602acb865d85f9a8042b1ebccf9a959cbabefd5d8fe6bc4"
+      "max_seconds": 600.0,
+      "spawn_trace": "6b4a2e4647d6b34d96d9e10ef7df164ef95daf08a85fc93268b14d18ef7a787f"
+    },
+    "normal:10": {
+      "outcome": "won",
+      "won": true,
+      "max_seconds": 600.0,
+      "spawn_trace": "daca9caa54410aacf0dbe676e34aa202136562f7f716e80e4c7d6194a2ef5158"
     },
     "normal:11": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "eaa3b17230bdaddc9b4f3513048d18330e773a4ec502b5a496c04dd7d33adccf"
+      "max_seconds": 600.0,
+      "spawn_trace": "4ab9534c12c3e782610acb68b560d66ce6af7c9bf71a04c84d7a9cceba34609f"
     },
     "normal:12": {
-      "outcome": "won",
-      "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "a861b6b06c2e9a25292c6a1a4680d8f70a52a299c93bee70778f12b29455996f"
+      "outcome": "lost",
+      "won": false,
+      "max_seconds": 600.0,
+      "spawn_trace": "cdc1cd03f1c969250c8d0a8b6aee1efb5d167c2a32c3c688223c9c06da61a482"
     },
     "normal:13": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "96c0355d284bcff9aae8345af1708e5dd50acde83ebf969451217efce8e5cb13"
+      "max_seconds": 600.0,
+      "spawn_trace": "fcc3d78fa1812b32a5403094acad39c2ab2bf998500d4a270e755b235876cf7a"
     },
     "normal:14": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "a2d7ffb466ad620c82b208dfbfebd71647894a3b11e22a6658eb1dd0b5837ad0"
+      "max_seconds": 600.0,
+      "spawn_trace": "4e513a168ea38bd365275885487b7a82e16865e73222fd39d0a4805d1b46e49e"
     },
     "normal:15": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "3d2397e12045bbe71dcee692bc80a39b0544cb67c581cb693d9c458025bae412"
+      "max_seconds": 600.0,
+      "spawn_trace": "fea1692f9f300337e05814f610d2aff6ab600fde0653b57de02be4c318b5bc88"
     },
     "normal:17": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "686be259ace48fe770c95c4a296910f9ea1fefc61e65f010e3124514e590f5c8"
+      "max_seconds": 600.0,
+      "spawn_trace": "aa0aa1c3b48f31b57052d4d0aac071fe0b31aac40aee368427386f1888837fcb"
     },
     "normal:18": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "7fac9252d72feaa97757cecb0f591c8b01f069b7ada7cdbd64b288345a9397c9"
+      "max_seconds": 600.0,
+      "spawn_trace": "46fd30ba17ae6314355c96319f8d7fd17d80270706f1ad2f4c4971b2b4642abb"
     },
     "normal:19": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "07e3821203d2a7d31459df7cc89f284b03b705a716f6f6f0fa758b0aa2230792"
+      "max_seconds": 600.0,
+      "spawn_trace": "c37c41c52f221235a2b15c4f93a805a3fb0eddc063f12fa61b7423f2bfc4b68a"
     },
     "normal:20": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "4d60bdbeaf9fe7c3936b2484fa0d7984ce7f54dc5c30c4bf8d03f1fbcbf3dff6"
+      "max_seconds": 600.0,
+      "spawn_trace": "9d3239bec2865c35be7dddebe8e1affba059848fe45ec3e4c865c3a1275504ff"
     },
     "normal:21": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "3b01d8574cec4a3b448fc04949b63a9af7187c93e9ff0b08ad54109d4b02e428"
+      "max_seconds": 600.0,
+      "spawn_trace": "4858318e5366011900bf2877c229bfa91b757c0d278f352e0e5684693f248e57"
     },
     "normal:22": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "3bce44c85432ac968a8c2fe67954a2671ab7b4b50c8fd85d8f8f738c0fb444c7"
+      "max_seconds": 600.0,
+      "spawn_trace": "235af797561647737481c278af80908e3a205ac7f01a02950253ef750ae0d4b2"
     },
     "normal:23": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "d4467041c97a5d28f409340c002181ef76714c69bb0e192b05e295312c9b819e"
+      "max_seconds": 600.0,
+      "spawn_trace": "0c72973ce508ecf78e8fb7d71378c61a33793a808c83f062ac7aaa181b3f388d"
     },
     "normal:24": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "0846f2efb0cc49eb79ccb198272de6434851913a98fb915078428b34c63be626"
+      "max_seconds": 600.0,
+      "spawn_trace": "4a554c0c1dd83d8eabf9d1ca6cc646d57de47449c6ee9ed6b98c566d5343870b"
     },
     "normal:25": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "5083cab1ec771ebef3c2aeb009cb3e3491f80302514e275d850c6e0926a1c243"
+      "max_seconds": 600.0,
+      "spawn_trace": "9e958f5116a491c7a55dbb3286fcaafe0d38539c111efd8b4663c2640e4394dd"
     },
     "normal:26": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "bf4507c5da8e7e5b2134159cc60c417972b4bc72c8aedc1c77c3ef6c58526a77"
+      "max_seconds": 600.0,
+      "spawn_trace": "e41c9df95f7296d890f0413a2dd2e210cc1fce1cb54e13969ac9ff7466c7d8a5"
+    },
+    "normal:27": {
+      "outcome": "won",
+      "won": true,
+      "max_seconds": 600.0,
+      "spawn_trace": "81dc3b1f4b73f3a62c9d684f34d156e32714e380f97b5eddd3f40464be5cd92e"
+    },
+    "normal:28": {
+      "outcome": "won",
+      "won": true,
+      "max_seconds": 600.0,
+      "spawn_trace": "faf911221cee334aa81a2d6dd093425efbc1078dda284b0c7abbe019210ea31d"
+    },
+    "normal:29": {
+      "outcome": "lost",
+      "won": false,
+      "max_seconds": 600.0,
+      "spawn_trace": "7f25705e9f988194c414f39bc278dbcade6dc73ac58195c400486d8630dfb924"
+    },
+    "normal:30": {
+      "outcome": "lost",
+      "won": false,
+      "max_seconds": 600.0,
+      "spawn_trace": "50cffe8c0f2e7c70bbed0a584a44db51bf6c1d6f0ec3c93513df62e994fcce77"
+    },
+    "normal:31": {
+      "outcome": "lost",
+      "won": false,
+      "max_seconds": 600.0,
+      "spawn_trace": "b6b2f8269c7ccbda995ad6bb14eb0cd0686199ab97f4da9c3f5ce62c165f27e1"
+    },
+    "normal:32": {
+      "outcome": "won",
+      "won": true,
+      "max_seconds": 600.0,
+      "spawn_trace": "f22dd559ea79c6b249f31b6dc9fa8ea01396230994fa85090c384940553b1a2f"
+    },
+    "normal:33": {
+      "outcome": "won",
+      "won": true,
+      "max_seconds": 600.0,
+      "spawn_trace": "ec5ec328f65f8880881221f539e4a957c838f47d4213535d9c32f155917468f9"
+    },
+    "normal:34": {
+      "outcome": "won",
+      "won": true,
+      "max_seconds": 600.0,
+      "spawn_trace": "cefb10debd074ce9abc181781361f1f1f59d9b0396eac40a6dd5f97cf42c4a8e"
+    },
+    "normal:35": {
+      "outcome": "won",
+      "won": true,
+      "max_seconds": 600.0,
+      "spawn_trace": "b212d49d4910bf1bdc61006201b6fb3991071d2cf20f5c97a39dd18d020678e4"
+    },
+    "normal:36": {
+      "outcome": "lost",
+      "won": false,
+      "max_seconds": 600.0,
+      "spawn_trace": "77a867dda25b1cb122c5491e16082dffb19be68aa6b8d0d2da9ef0fa65206ae4"
+    },
+    "normal:37": {
+      "outcome": "won",
+      "won": true,
+      "max_seconds": 600.0,
+      "spawn_trace": "7cf5e9e6bcf83688879284406730a9d8b91f31558aa0babc80461f5760d5c5f0"
+    },
+    "normal:38": {
+      "outcome": "won",
+      "won": true,
+      "max_seconds": 600.0,
+      "spawn_trace": "2ed1718afb56e751b504bbf6d9a5516a727a956d6dc10c646dc53e07d0830dec"
+    },
+    "normal:39": {
+      "outcome": "lost",
+      "won": false,
+      "max_seconds": 600.0,
+      "spawn_trace": "00c75cf340e13d28748d9656bab64eb7fc9e0edd0e140f0505e465e54c5ba527"
+    },
+    "normal:40": {
+      "outcome": "won",
+      "won": true,
+      "max_seconds": 600.0,
+      "spawn_trace": "17604e318848d8f536f01edf0a8c7c0cbc7cb7672d55b5264a0b79591a245b53"
+    },
+    "normal:41": {
+      "outcome": "lost",
+      "won": false,
+      "max_seconds": 660.0,
+      "spawn_trace": "41f8517495deee2688b71c622c7dd5a47ca44fcc1f3e9219d5dd4a3cbe927686"
     },
     "hard:1": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "c8b5e640a0a216ec5ff073655c2ca3fdb7628a11fc515be18ba57878e8f309e1"
+      "max_seconds": 600.0,
+      "spawn_trace": "e38cb1b13d41fec1b343ca4fd63889d9163d5b369fa80d50c0701d19382a8134"
     },
     "hard:2": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "0fd10d5485c035e951ce0a2c1de0dca4f6c67bdb74149de38ff1f37cbc4040f5"
+      "max_seconds": 600.0,
+      "spawn_trace": "203df0f25fe9a5996c01c919140731df277a8e11fb42ce4f036abf49b900621b"
     },
     "hard:3": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "e710cf0f15f7de2d5f81606cd26917d48048cc62978d370c3fef0921036c9468"
+      "max_seconds": 600.0,
+      "spawn_trace": "878a059344372082fa8c2cb13aa26940baf7888fd62e83ae8368eecf38fcdbec"
     },
     "hard:4": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "d1598d69364badf7583673b872e272d3683249258a2a1749f783da5b64418bc2"
+      "max_seconds": 600.0,
+      "spawn_trace": "ddb6fd4bbe4516b9e26a321a89dda03de6c1fc4db6ddbdcc0a5e873880e85976"
     },
     "hard:5": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "7b29c5ce695b1f103a7d0935dac9b5452298c93bd1ffdc052576c415ba729fd7"
+      "max_seconds": 600.0,
+      "spawn_trace": "056434fc61b9459bb844e85cd1aa3de4b047faa7382f8bd590932721793d6ddf"
     },
     "hard:6": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "9b07655109f62bcf36353a32da25b6e135ea67f5c64fb72e4a6469469d5853da"
+      "max_seconds": 600.0,
+      "spawn_trace": "0c26e394edc04d3ffe0c604506834a7c02073aff36f1a6c6deb76c9d111cc630"
     },
     "hard:7": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "249db6f77e14a98597c369aeee68eb714bdc2fc0c8152c070299f1a767cbf634"
+      "max_seconds": 600.0,
+      "spawn_trace": "332d9799a5d044bf3534d43c17d640484e56121598a2227688b30e4f375dc3fe"
     },
     "hard:8": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "62d29d09162a4c52cf96ae0293b1487907ffac55158cf8ea1c5cb464a9bee21e"
+      "max_seconds": 600.0,
+      "spawn_trace": "8cffc3fae895b8de957a85d99783c22ef5a09c7de640cd1bf8e04874c73056fd"
     },
     "hard:9": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "2fc5edd1245ced74a4a2b75b1a19c26ce3b69a6900657ae193a695a6c1bc6030"
+      "max_seconds": 600.0,
+      "spawn_trace": "3576bba2f27d846fb5e210cdd0005fa2032edc79d6db717eb3c8a99a6d9bee65"
     },
     "hard:10": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "7275f5152834590fbd811183a3798d43cf69bd01ed1cf6190c75350746ca0087"
+      "max_seconds": 600.0,
+      "spawn_trace": "d784c274fdc50326bf80069072909ce7572e9b1e0a004b5eef134ce301d6a717"
     },
     "hard:11": {
-      "outcome": "won",
-      "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "7adf1fb3d33c45bda25b0ae9a4ae6e09951ba66ae01a534c31ac893b89e367bc"
+      "outcome": "lost",
+      "won": false,
+      "max_seconds": 600.0,
+      "spawn_trace": "ef95a13378eb1b3efacb7618f90e6c93bcc6954691207b9ed9fe7998ac478697"
     },
     "hard:12": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "123358625756a29210b9c9e34b01871739f3c0a72738d4a9ddba1572ce64ddd5"
+      "max_seconds": 600.0,
+      "spawn_trace": "2c0a05c2f67fded8d19372a5a1ac6b306da71e5f0992de639af98e691b92c639"
     },
     "hard:13": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "22a5044afd5156f2ad5d46134cced087fdc1a1dac710447fc1216a6a4858edb8"
+      "max_seconds": 600.0,
+      "spawn_trace": "f736f19d3b5df92a89d87f370787fac7eca31eda7a7dc92545d1bb6e65013df3"
     },
     "hard:14": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "c4ed356ab5fe76e4e01229242d9e398b10f9529bd5745581acd8afa5b9aa08aa"
+      "max_seconds": 600.0,
+      "spawn_trace": "d57d77820d9db9d045c726f63e61ef4e7fb89623e29f13e4c2a68e6d632816af"
     },
     "hard:15": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "e5a89cb6d07ec60e6f2d476a5d1abad2e06f5d0a57a30ec5e3cd1240055ac298"
+      "max_seconds": 600.0,
+      "spawn_trace": "05946b123ed315579ac6a6114d490a6d0c61018ef4490637695b16f72d62d447"
     },
     "hard:17": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "731ad1af569cac954e58e8f0d508f1a8aa9f5c503f7aa72b798e781d2da81156"
+      "max_seconds": 600.0,
+      "spawn_trace": "1ab2c1cd500c0f21427e7c3abd5ee97e3ebbf6eebbfe1958504b6894d6773ba5"
     },
     "hard:18": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "cfa992fd84f674628dc872c2b107f0a9fc3af41490f424a85b74e06d36852900"
+      "max_seconds": 600.0,
+      "spawn_trace": "816e506700fce00a6ae2436be09a2e2d562fa6648957f88a11ad32935a9ecb1e"
     },
     "hard:19": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "36b396701882783ea511385a49432d1014da4893930c13629c6570f1df749f7c"
+      "max_seconds": 600.0,
+      "spawn_trace": "204333d26a86ad9e4476d299f3902c1ebe217e0979818ee8b8df41b3d438f0b2"
     },
     "hard:20": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "69e697735debee354232ac7e9264f9ce44a16479d493e99655d428de88bcb54b"
+      "max_seconds": 600.0,
+      "spawn_trace": "9ba51e1292d82ea06d5cc26d966fad523ddc571d3004a0fc11e370cc201b4127"
     },
     "hard:21": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "87655f5a0207d2d6ccbc11fa721cbf52d1f052d7803c0c34dcbc4d2e71bd16e6"
+      "max_seconds": 600.0,
+      "spawn_trace": "541302340aaaf8e225de82934d66786dc8dca7a9d7e7d138240abc0b10eaaf78"
     },
     "hard:22": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "f058900d6a249310917c917bce1a6771689c4df9baea8266d0dd1dbab2728c27"
+      "max_seconds": 600.0,
+      "spawn_trace": "d934204c1758da9fb98af3c8195ebf922b7ab6eb7f190e417b2d0a2eb2d0873b"
     },
     "hard:23": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "1b22723db272c89d0db28307d4443402daa34503f5ee4c952ddb222b12069369"
+      "max_seconds": 600.0,
+      "spawn_trace": "9dd78d90f6e35c69039d2c8c88b9b0335a9f52d9bbad0d7d9e877aede0756d10"
     },
     "hard:24": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "d9f8cb5afb0b50a75b7e9a0bae8eea30345d1ef93e2f7e501fbf4ddb8b379cfc"
+      "max_seconds": 600.0,
+      "spawn_trace": "9fac25a4e51354f82bd4fac0abe0c0a30da11e528e29231b3a057d402d420e10"
     },
     "hard:25": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "a6c516875f785ab57c1dcf935edca33e3a206b16cd827d999b93edbfb5a1b8c9"
+      "max_seconds": 600.0,
+      "spawn_trace": "623f8d4717fdbff220303d4b7137a8e2f47289faa724ea371e8d7f5d1e796ce2"
     },
     "hard:26": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "89cf99770b5ec694203def1baccba05b782cb5da70a8af5054b49d67b2ee2588"
+      "max_seconds": 600.0,
+      "spawn_trace": "8ed8b2fb8bce85c47f53f2b5c16ed15e8e8b58284e95d299947aea3bfb695d75"
+    },
+    "hard:27": {
+      "outcome": "won",
+      "won": true,
+      "max_seconds": 600.0,
+      "spawn_trace": "1e4d300f66a90154fbdb9dc91220b3b6dde92dcf5b209f14888b5d5178a45138"
+    },
+    "hard:28": {
+      "outcome": "won",
+      "won": true,
+      "max_seconds": 600.0,
+      "spawn_trace": "ca5e12c46423b081918867c1067f8a0dff88a7d8e1a186ab3aa6ebc9ea18d515"
+    },
+    "hard:29": {
+      "outcome": "lost",
+      "won": false,
+      "max_seconds": 600.0,
+      "spawn_trace": "b33990140e98f1801bc7223d1926ad1d35c8c71f5b3e99a7135cb8a3a409afbb"
+    },
+    "hard:30": {
+      "outcome": "lost",
+      "won": false,
+      "max_seconds": 600.0,
+      "spawn_trace": "059095424453d8a6839bc295d8e9da4435231b1df4a4967ebc8322f31dd9d8ba"
+    },
+    "hard:31": {
+      "outcome": "lost",
+      "won": false,
+      "max_seconds": 600.0,
+      "spawn_trace": "1d43ee42784bcebaf9623698c69bd82861cf9f5678ad1f24cba9e52cf995c02f"
+    },
+    "hard:32": {
+      "outcome": "won",
+      "won": true,
+      "max_seconds": 600.0,
+      "spawn_trace": "f9ff6b899c27537b82cf67a71e6b5da98661eb98429679b9202259b329576142"
+    },
+    "hard:33": {
+      "outcome": "won",
+      "won": true,
+      "max_seconds": 600.0,
+      "spawn_trace": "1212ab70a8a4bf260e4d9b5069e1fb98d9843f7acebe1f92477c38b8bfe94c57"
+    },
+    "hard:34": {
+      "outcome": "won",
+      "won": true,
+      "max_seconds": 600.0,
+      "spawn_trace": "88d9240ef8afb75490de14f881479b17e4a24167f450be83f138e9f4374f7c11"
+    },
+    "hard:35": {
+      "outcome": "lost",
+      "won": false,
+      "max_seconds": 600.0,
+      "spawn_trace": "dfef6fcd7f49d0d194719fcb8057b69fae737c18eca0aeac605bc1219a5e5a88"
+    },
+    "hard:36": {
+      "outcome": "lost",
+      "won": false,
+      "max_seconds": 600.0,
+      "spawn_trace": "950d263d7213db87c4e46ab13073254b55c2728ae5d7ff3e6ff34c8830a86756"
+    },
+    "hard:37": {
+      "outcome": "won",
+      "won": true,
+      "max_seconds": 600.0,
+      "spawn_trace": "865e0a4cb66679f8b1d59512786697776197f46c4f85b85cd70e08b941c598d3"
+    },
+    "hard:38": {
+      "outcome": "won",
+      "won": true,
+      "max_seconds": 600.0,
+      "spawn_trace": "f63f481d695a7fe63ddbb905c7818ba5b09639ab569dd0dc4612171d308645d6"
+    },
+    "hard:39": {
+      "outcome": "lost",
+      "won": false,
+      "max_seconds": 600.0,
+      "spawn_trace": "b233f4656d54631f8614e970e7ec2ec1f30b8772ef31d7a6db225995ed292d2e"
+    },
+    "hard:40": {
+      "outcome": "lost",
+      "won": false,
+      "max_seconds": 600.0,
+      "spawn_trace": "99f98a01faef7157112487349caf02c2d86f0e943845735f5036500b2b83d45d"
+    },
+    "hard:41": {
+      "outcome": "lost",
+      "won": false,
+      "max_seconds": 600.0,
+      "spawn_trace": "abe65e7caa3537676f56bb16949975feb9470449dc180e2557ca956c9fc2c763"
     },
     "nightmare:1": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "8a8fe02351c76a08a614733745d8f3f1e017edbebf7881a288dea0db2c868c71"
+      "max_seconds": 600.0,
+      "spawn_trace": "9d28b0841b7db5969203625349c72dd6f7786d9cfd3b844abfa16dab0b3f6f6f"
     },
     "nightmare:2": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "ebe3ce09a7392fc39e17403b1ef144ddb46ac8780e42b193e40f573159c00a4d"
+      "max_seconds": 600.0,
+      "spawn_trace": "91798f2deb9a90f3ac7680459088c952c2b81f191b8eb5ee84e8582830ac6be4"
     },
     "nightmare:3": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "4ff89bb7836ba5ff219c1aa2941a7edaf35d4f14dc15770e4378de6b1496d812"
+      "max_seconds": 600.0,
+      "spawn_trace": "0209e4663a8100e83073c40294539973ac196454bc5b89c5d7579122ad3f34ae"
     },
     "nightmare:4": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "84bb6ce3718a35927ae258ce0a6da2003d49b6f1b0d875ae3a13f0cfabbdb081"
+      "max_seconds": 600.0,
+      "spawn_trace": "aa461b9cb1535148feb9f832a75b4fa08090a14cffa32f347b16decb8d88490e"
     },
     "nightmare:5": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "ff9ab07a50f3c413858c5f6583be2cfe98d045b5942623ee6e438c3c9b9216fb"
+      "max_seconds": 600.0,
+      "spawn_trace": "2a212493d90d65a5918da2f72eae18c114ddf8128766fee43d3229d451491b05"
     },
     "nightmare:6": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "e3acaab56a6c60b3f30215bd3bb1fbd4939399a70d83b86a51063cbecff8c552"
+      "max_seconds": 600.0,
+      "spawn_trace": "e5dd373b832d49afb7b46f2db4965b12171c40b8fef08c8d9dd0798b04dac1ff"
     },
     "nightmare:7": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "ca67963bd9cf5c99ee6a2267736cf28f8b789f903edd611590ae7fb2464c4314"
+      "max_seconds": 600.0,
+      "spawn_trace": "6cd559e67f743ddf9c7cbdc5e64b28cd2f8726d959313d2aa181a20027008edd"
     },
     "nightmare:8": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "8a6a3f36bb7bd0101d1ad5031c24ca97f300478e26a685d5db0f166770c7222d"
+      "max_seconds": 600.0,
+      "spawn_trace": "185187fe523cbd900d461e64b969a000218feefc91b74eb72f0bea86d8a528cd"
     },
     "nightmare:9": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "85813ca34d455646cd01efe9aa8256dd11febb3d4a018f8e3bca802b8865a55e"
+      "max_seconds": 600.0,
+      "spawn_trace": "66e3afcde6e96fe36514c61c3955a3cff2b35d88636294efc2cfac64299902ac"
     },
     "nightmare:10": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "6c7e4337da4c4d9cbf9e87a8c7059d0a68676833d5f0fb8cffdb8da4475fdbe4"
+      "max_seconds": 600.0,
+      "spawn_trace": "efe32df3aba3cd543ba1011658c32aad102a52bb7535a43d083d4c0ec8a2df4b"
     },
     "nightmare:11": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "fe9731170cbbb7cc679f3f5e5200a775df321bb1969c3b5e390b8496407a923a"
+      "max_seconds": 600.0,
+      "spawn_trace": "7114aed7163162a50f258852e10d2a6c2e6eb09ddfeb51f5cebb6f4eb1791369"
     },
     "nightmare:12": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "269eb087ba72ba91614b0661c84b3646345bf6b57f5bb5c98a60a81a9c32a244"
+      "max_seconds": 600.0,
+      "spawn_trace": "98bdbbcdc92e5874c686acb1006080a8f3564d9892d4687c9d377fa1812640b2"
     },
     "nightmare:13": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "dd87734c82e6de9741eeb1b8658f89a9c39e0d0b8a6438c423d9c0c47ee0d457"
+      "max_seconds": 600.0,
+      "spawn_trace": "687eef596b298edf24d43dcaefcdd645993b045b205320f8b914881d87851606"
     },
     "nightmare:14": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "81e2f4ca098c1a54707812e6fb51db7fbc38db4243677072548eb6056c938902"
+      "max_seconds": 600.0,
+      "spawn_trace": "9d1f5052870ef73fcfb2450894ead41cb591465a45ba5b619b3a8079b4df608f"
     },
     "nightmare:15": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "8a0eef4bc83cbd7013cb82b230b624e45aff652ae490e97021632260fd9dea58"
+      "max_seconds": 600.0,
+      "spawn_trace": "6957f59a2b9cc1c08ccf38be9d29b17d44e99889aed743b3b6c51d99774fe96b"
     },
     "nightmare:17": {
-      "outcome": "won",
-      "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "cb8fd879258fff7b802e57f251ad183f10bcfe76aafd70b4489241727542a098"
+      "outcome": "lost",
+      "won": false,
+      "max_seconds": 600.0,
+      "spawn_trace": "d5267c373cd8ddc97c934cefe2d05dcedeef05c8d592e4bf211c5c44a49f8cf6"
     },
     "nightmare:18": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "1a46f4376b7c7d97cbfb994f012a7d21169c3f38d73204b54908d7cd3d4b3f85"
+      "max_seconds": 600.0,
+      "spawn_trace": "85d28204e6f72dbbf4430cd0c9ab3a800da5540d9c2bb3fed7d4689e2c31ebf3"
     },
     "nightmare:19": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "97d2c844ee19df4798fca5861848ae7606e68c6189757e65272d35d5b56f8159"
+      "max_seconds": 600.0,
+      "spawn_trace": "352c9136b274c5f18c83c9289d8ed1e6d65f986a77c438502b6526286fea1c21"
     },
     "nightmare:20": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "47c322248221f3950c676c84d541c2e95ae578b922e1c5c5a47dd7c769fb5958"
+      "max_seconds": 600.0,
+      "spawn_trace": "fa52f47d5c819c5a6d079f1f6cadae639edfb68543f27f558136b493404d6088"
     },
     "nightmare:21": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "d9d28db1950ebd3b7dab4fdd433f81e6fddf0dd41f81be653cbab3bbd7a8c422"
+      "max_seconds": 600.0,
+      "spawn_trace": "2398aa8d5f1cfe365b94b7dfc4368e9725a34642eeda79570735bb1bce8f8146"
     },
     "nightmare:22": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "49b45e899981226e1da74e099b19dd31ed53496d881ae956478e517e740b6747"
+      "max_seconds": 600.0,
+      "spawn_trace": "2b90bc4195bf89d7669f1dca0ee3f7a471204945a95878bfd25dc3eee5695352"
     },
     "nightmare:23": {
       "outcome": "won",
       "won": true,
-      "max_seconds": 600,
-      "spawn_trace": "09932c8db09247a216bdd1bf9f1f0cc434f87ea5eb9f9835ddb29e0ab6b1c866"
+      "max_seconds": 600.0,
+      "spawn_trace": "95186b126286f57690fbb8efbdb1eee16e628712a0c7fc7d95150da03cbdc714"
     },
     "nightmare:24": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "3a08f2960ae4d3dae675109fd1e7923e46d765d9536178b8993f7001ee516076"
+      "max_seconds": 600.0,
+      "spawn_trace": "7a9db53958f935d1922a7d0f2285c2e17ca81b078cadbd8b31e5b645a58dc7fb"
     },
     "nightmare:25": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "fb4462518c7a58e14276d1285efc9b19ba45949ec946e684475903516cd3fecd"
+      "max_seconds": 600.0,
+      "spawn_trace": "e8ea82c3dddb47efb29dff375801665f70c5b99133fcee5ee81d509acdb215a7"
     },
     "nightmare:26": {
       "outcome": "lost",
       "won": false,
-      "max_seconds": 600,
-      "spawn_trace": "ebdf11fa396ef3f56775821398825965592fdb3d91b8993aa2d9cace6e3f9392"
+      "max_seconds": 600.0,
+      "spawn_trace": "b68b5ed5cc1f470adf70a890d04ff9418c506b0a220a41b90a699c19ac6d5966"
+    },
+    "nightmare:27": {
+      "outcome": "won",
+      "won": true,
+      "max_seconds": 600.0,
+      "spawn_trace": "739fbd5bffe8e53eaf4a4f9dc596f560d9b7ff917f4c7989632363e97d32d1cb"
+    },
+    "nightmare:28": {
+      "outcome": "won",
+      "won": true,
+      "max_seconds": 600.0,
+      "spawn_trace": "68db5a3fab915d9e9575213a2a209434183aeacf969f3166049a39c69cd7bd00"
+    },
+    "nightmare:29": {
+      "outcome": "lost",
+      "won": false,
+      "max_seconds": 600.0,
+      "spawn_trace": "e238764a4c48bf235e0c8e2a37c3f377c9d4f75c565a0c0f2b01c334bd2d7298"
+    },
+    "nightmare:30": {
+      "outcome": "lost",
+      "won": false,
+      "max_seconds": 600.0,
+      "spawn_trace": "c66e94f1c98c269b55abbaaa79590e2dfc3be593ae78e6fbaa072b5a38511356"
+    },
+    "nightmare:31": {
+      "outcome": "lost",
+      "won": false,
+      "max_seconds": 600.0,
+      "spawn_trace": "28dd92ec9b0ff79c2f3b8ab40dfd62b1ba21853c277211ea860924185725870a"
+    },
+    "nightmare:32": {
+      "outcome": "won",
+      "won": true,
+      "max_seconds": 600.0,
+      "spawn_trace": "a95e1286a33af4925bdd67cfc0f5d035ce3497dca5b9aa62e434c8c261d31c58"
+    },
+    "nightmare:33": {
+      "outcome": "won",
+      "won": true,
+      "max_seconds": 600.0,
+      "spawn_trace": "1d5f4f40f363e203970fdc98186813662fbaa570ca67c7ed1bdba3fc7ecff060"
+    },
+    "nightmare:34": {
+      "outcome": "lost",
+      "won": false,
+      "max_seconds": 600.0,
+      "spawn_trace": "6f5c76ed3dfa054f7a2d4209f8fff3a24d88da8984ccc3c07de84d0e5b1d82d2"
+    },
+    "nightmare:35": {
+      "outcome": "lost",
+      "won": false,
+      "max_seconds": 600.0,
+      "spawn_trace": "adf5d8c042a8761fe04285589dfa8dd57e2ffdbe0b10d0361419f401a5684af7"
+    },
+    "nightmare:36": {
+      "outcome": "lost",
+      "won": false,
+      "max_seconds": 600.0,
+      "spawn_trace": "a666df3e557423e3f476d0882eb01619b5deac64b2be686e56be64711bce5521"
+    },
+    "nightmare:37": {
+      "outcome": "won",
+      "won": true,
+      "max_seconds": 600.0,
+      "spawn_trace": "346fb4164645ee5f580d707c95be264f3f70d4b7abb8ef629de73f4d73a3af85"
+    },
+    "nightmare:38": {
+      "outcome": "won",
+      "won": true,
+      "max_seconds": 600.0,
+      "spawn_trace": "7f02142d4bb9e6a47108138bb8333e634ceadf900c950c550a16870da3a3bb88"
+    },
+    "nightmare:39": {
+      "outcome": "lost",
+      "won": false,
+      "max_seconds": 600.0,
+      "spawn_trace": "6e9ac3fd1889e4e5892be7db82557800bb331737419befc6f1dbbbab9f08da8d"
+    },
+    "nightmare:40": {
+      "outcome": "lost",
+      "won": false,
+      "max_seconds": 600.0,
+      "spawn_trace": "26f49c787d293742038c941314f5e7c477589f908d5f2443996cb6f9284244dc"
+    },
+    "nightmare:41": {
+      "outcome": "lost",
+      "won": false,
+      "max_seconds": 600.0,
+      "spawn_trace": "9a363f12269ceac138e2512b0ec8d0539122846857c980d860a37049233b85e3"
     }
   }
 }

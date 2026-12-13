@@ -1,4 +1,4 @@
-## One short player-facing introduction on the first ordinary visit to each chapter.
+## 初次开战和备战查阅共用同一张地图说明。
 extends Control
 signal acknowledged
 const Art = preload("res://ui/market_art.gd")
@@ -12,8 +12,15 @@ const NOTES = [
 	["听锣，留意借道", "第七列和第八列是戏班通道，不能种草木。挥袖引路时，三组斜巷会同时把恶客换到相邻的行。", "借道途中仍能打中，但只吃一半伤害。催场锣一响，通道里的脚步快五成，用石磨接住，或者用铜铃缓一缓。"],
 	["灯亮处，客将来", "开市前三盏市灯里会先亮一盏，哪一盏亮由灯自己决定；随后一半客人会涌向它照着的两条街。", "灯只报信，不帮着打。六行都得留底子，再用余下的香火支援亮灯那两路；客潮散了，就准备下一次转灯。"],
 ]
+const GAUNTLET_NOTE := [
+	"鬼市深处的守夜规则",
+	"这里在夜市街的五行摊位上迎战三十二大波恶客。每四大波会来一位恶首，共有八位。恶客越来越强，八段之间可以保留场上的草木和手中的香火。",
+	"鬼市深处没有暗河水路或孤灯屿潮汐。击退第八位恶首后，可以继续挑战无尽模式。",
+]
 var week := 1
 var game = null
+var preview := false
+var special := false
 var _done := false
 
 func _ready() -> void:
@@ -33,15 +40,24 @@ func _ready() -> void:
 	center.add_child(panel)
 	var box = Ui.vbox(17)
 	panel.add_child(box)
-	var data: Array = NOTES[clampi(week-1,0,7)]
-	box.add_child(Ui.label("初到%s · 守夜小记" % Content.DAYS[week-1].sub,17,Ui.TEXT_DIM))
+	var chapter := clampi(week - 1, 0, NOTES.size() - 1)
+	var data: Array = GAUNTLET_NOTE if special else NOTES[chapter]
+	var map_title := "鬼市深处" if special else String(Content.DAYS[chapter].sub)
+	box.add_child(Ui.label("%s · 地图规则" % map_title if preview else "初到%s · 守夜小记" % map_title, 17, Ui.TEXT_DIM))
 	box.add_child(Ui.title(data[0],36))
 	box.add_child(Ui.hline(Color(Ui.GOLD_DIM,.5)))
 	for index in [1,2]:
-		var line = Ui.label(data[index],21)
+		var line = Ui.label(data[index], 21) if game != null and game.mobile else Ui.explanation(data[index], 21)
 		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		line.custom_minimum_size.x = 680
 		box.add_child(line)
+	if preview:
+		var close_button := Ui.button("关闭", 21, 0, 54, true)
+		box.add_child(close_button)
+		close_button.pressed.connect(_acknowledge)
+		close_button.grab_focus()
+		Art.enter(panel)
+		return
 	var note = Ui.label("看完再开张，这会儿街上的时间是停着的。",16,Ui.TEXT_DIM)
 	box.add_child(note)
 	var row = Ui.hbox(10)
@@ -63,11 +79,13 @@ func _ready() -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed:
 		if event.keycode == KEY_F11: return
-		if event.keycode in [KEY_ENTER,KEY_KP_ENTER] and not event.echo: _acknowledge()
+		if not event.echo and (event.keycode in [KEY_ENTER, KEY_KP_ENTER] or (preview and event.keycode == KEY_ESCAPE)):
+			_acknowledge()
 		get_viewport().set_input_as_handled()
 
 func _acknowledge() -> void:
 	if _done: return
 	_done = true
-	acknowledged.emit()
+	if not preview:
+		acknowledged.emit()
 	queue_free()

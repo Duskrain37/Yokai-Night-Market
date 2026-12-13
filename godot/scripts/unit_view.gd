@@ -8,6 +8,8 @@ const PlantRegions = preload("res://scripts/plant_regions.gd")
 const ActorFrames = preload("res://scripts/actor_frames.gd")
 const SimingVisuals = preload("res://scripts/siming_visuals.gd")
 const DuoVisuals = preload("res://scripts/ultimate_duo_visuals.gd")
+const EmberMortarVisuals = preload("res://scripts/ultimate_ember_mortar_visuals.gd")
+const UltimateRites = preload("res://scripts/ultimate_rites_view.gd")
 const ProjectileArt = preload("res://scripts/battle_projectile_view.gd")
 const BattleStamps = preload("res://scripts/battle_stamps.gd")
 const GLOW_CELL := Vector2(64, 64)
@@ -59,6 +61,8 @@ func _ready() -> void:
 	if _desktop_drawing:
 		_glow_sheet = load("res://assets/sprites/animation/unit-glow.webp")
 		_fox_mark_sheet = DuoVisuals.mark_atlas()
+		DuoVisuals.warm_pc()
+		UltimateRites.warm_pc()
 		for frames in [_actor_frames, _chapter_frames, _effect_frames, _buff_frames]:
 			frames.direct_rects = true
 	_actor_frames.load_sheets()
@@ -151,6 +155,8 @@ func texture_for(name: String) -> Texture2D:
 
 ## 三阶换建模：点到顶的那条路给出毕业立绘，还没做新模时退回原画。
 func plant_texture(plant: Sim.Plant) -> Texture2D:
+	if _desktop_drawing and plant.type == "ultimate-cat":
+		return texture_for(DuoVisuals.FOX_PC_ACTOR)
 	var path_id = Upgrades.capstone(plant.upgrades)
 	if path_id > 0:
 		var evolve: Texture2D = _evolve_textures.get("%s-e%d" % [plant.type, path_id])
@@ -219,11 +225,12 @@ func _draw() -> void:
 	var cell_h = Geo.cell_h(sim.rows)
 	_draw_shadows(cell_h)
 	_draw_orchid_leaves()
+	EmberMortarVisuals.scorch_grounds(self, sim)
 	for plant in sim.plants:
 		_draw_plant(plant, cell_h)
 		if not plant.dead and sim.v072.nourished(plant): _draw_moistened(plant,cell_h)
 	_draw_cloud_veils()
-	DuoVisuals.links(self, sim)
+	DuoVisuals.links(self, sim, _desktop_drawing)
 	var ordered = sim.zombies.duplicate()
 	ordered.sort_custom(_zombie_sort)
 	var cloud_state: Dictionary = sim.chapter.lift_state(sim.time) if _cloud_veil != null \
@@ -233,9 +240,13 @@ func _draw() -> void:
 			_draw_zombie(z, cell_h)
 			if not cloud_state.is_empty():
 				_draw_guest_cloud_contact(z, cell_h, cloud_state)
-		elif z.boss_role == "body" and z.fox_linked and z.alive() and sim.fox.canonical_target(z) == z:
-			_draw_fox_mark(z, _zombie_foot(z, cell_h) - Vector2(0, _zombie_height(z, cell_h) + 28))
-	DuoVisuals.spirits(self, sim)
+		elif z.boss_role == "body" and z.alive() and sim.fox.canonical_target(z) == z:
+			var mark_at := _zombie_foot(z, cell_h) - Vector2(0, _zombie_height(z, cell_h) + 28)
+			if z.fox_linked:
+				_draw_fox_mark(z, mark_at)
+			if z.revealed_tier >= 4:
+				EmberMortarVisuals.reveal_mark(self, z, mark_at, sim.time)
+	DuoVisuals.spirits(self, sim, _desktop_drawing)
 	_draw_armor_falls()
 	_draw_shots()
 	_draw_orchid_drops()
@@ -390,8 +401,14 @@ func _draw_plant(plant: Sim.Plant, cell_h: float) -> void:
 		var turn: float = 0.0 if SimingVisuals.Art.reduced_motion else _time * .35
 		SimingVisuals.seal(self, foot, height * .54, .40, turn)
 		SimingVisuals.feed(self, foot, height, sim.time - plant.action_at, plant.skill_shots_left > 0)
+		if _desktop_drawing:
+			UltimateRites.siming_cast(self, foot, height, sim.time - plant.skill_cast_at)
 	elif plant.type in ["ultimate-cat", "ultimate-lantern"]:
-		DuoVisuals.ground(self, foot, height, plant.type == "ultimate-cat", sim.lantern_realm_tier, sim.time)
+		DuoVisuals.ground(self, foot, height, plant.type == "ultimate-cat", sim.lantern_realm_tier, sim.time, _desktop_drawing)
+		if fox and _desktop_drawing and plant.fox_array_end_at > sim.time:
+			UltimateRites.fox_array(self, foot, height, sim.time - plant.skill_cast_at, plant.fox_array_end_at - sim.time)
+	elif plant.type in ["ultimate-ember", "ultimate-mortar"]:
+		EmberMortarVisuals.ground(self, plant, foot, height, sim.time)
 	if plant.type in ["lantern", "ultimate-lantern", "wish-till", "year-banyan", "cash-pod"]:
 		var elapsed: float = sim.time - plant.action_at
 		if elapsed >= 0.0 and elapsed < .58:
@@ -429,7 +446,7 @@ func _draw_plant(plant: Sim.Plant, cell_h: float) -> void:
 			return
 	_draw_shell(plant, foot, height, false)
 	if fox:
-		DuoVisuals.attached_tails(self, plant, foot, height, sim.rows, sim.time, tint)
+		DuoVisuals.attached_tails(self, plant, foot, height, sim.rows, sim.time, tint, _desktop_drawing)
 	var drawn = false
 	if plant.type != "mushroom" or plant.armed:
 		var actor = String(plant.type)
@@ -476,8 +493,12 @@ func _draw_plant(plant: Sim.Plant, cell_h: float) -> void:
 			drawn = _actor_frames.draw_pose(self, actor, clip, key, foot, height, false, tint)
 		elif plant.type in ["ultimate-cat", "ultimate-lantern"]:
 			var pose := DuoVisuals.pose(plant, sim.time)
-			var plate: float = height * DuoVisuals.FOX_BODY_SCALE if fox else height
-			drawn = _actor_frames.draw_pose(self, actor, pose.clip, pose.frame, foot, plate, false, tint)
+			var plate: float = height * DuoVisuals.body_scale(_desktop_drawing) if fox else height
+			var form := DuoVisuals.FOX_PC_ACTOR if fox and _desktop_drawing else String(actor)
+			drawn = _actor_frames.draw_pose(self, form, pose.clip, pose.frame, foot, plate, false, tint)
+		elif plant.type in ["ultimate-ember", "ultimate-mortar"]:
+			var em_pose := EmberMortarVisuals.pose(plant, sim.time)
+			drawn = _actor_frames.draw_pose(self, String(actor), em_pose.clip, em_pose.frame, foot, height, false, tint)
 		else:
 			drawn = _actor_frames.draw_pose(self, actor, "action" if action else "idle",
 				frame, foot, height, false, tint)
@@ -493,10 +514,11 @@ func _draw_plant(plant: Sim.Plant, cell_h: float) -> void:
 			_sprite(adult, foot + Vector2(recoil, bob), height, false,
 				Color(tint.r, tint.g, tint.b, tint.a * blend), sway, squash)
 	elif not drawn and texture != null:
-		_sprite(texture, foot + Vector2(recoil, bob), height * DuoVisuals.FOX_BODY_SCALE if fox else height, false, tint, sway, squash)
+		_sprite(texture, foot + Vector2(recoil, bob), height * DuoVisuals.body_scale(_desktop_drawing) if fox else height, false, tint, sway, squash)
 	if hp_ratio < 0.4:
 		_draw_wounds(foot + Vector2(recoil, bob), height, 1.0 - hp_ratio / 0.4)
 	_draw_source_buffs(plant, foot, height)
+	EmberMortarVisuals.overlay(self, plant, foot, height, sim.time)
 	_draw_shell(plant, foot, height)
 	_draw_upgrade_pips(plant, foot, height)
 	if plant.sleep_until > sim.time:
@@ -535,14 +557,19 @@ func _draw_submerged_plant(plant: Sim.Plant, cell_h: float, depth: float) -> voi
 	_draw_shell(plant, foot, height, false)
 	var plate := height
 	if plant.type == "ultimate-cat":
-		plate *= DuoVisuals.FOX_BODY_SCALE
-		DuoVisuals.attached_tails(self, plant, shifted, height, sim.rows, sim.time, tint)
-	var drawn := _actor_frames.draw_pose(self, actor, "idle", sim.time * 4.0 + plant.phase,
+		plate *= DuoVisuals.body_scale(_desktop_drawing)
+		if _desktop_drawing:
+			actor = DuoVisuals.FOX_PC_ACTOR
+		DuoVisuals.attached_tails(self, plant, shifted, height, sim.rows, sim.time, tint, _desktop_drawing)
+	var sub_pose := EmberMortarVisuals.pose(plant, sim.time) if plant.type in ["ultimate-ember", "ultimate-mortar"] \
+		else {"clip": "idle", "frame": sim.time * 4.0 + plant.phase}
+	var drawn := _actor_frames.draw_pose(self, actor, String(sub_pose.clip), float(sub_pose.frame),
 		shifted, plate, false, tint, flex, lean, Rect2(0, 0, 1, 1), sink)
 	if not drawn:
 		var texture := plant_texture(plant) as Texture2D
 		if texture != null:
 			_sprite(texture, shifted, plate, false, tint, lean, flex, sink)
+	EmberMortarVisuals.overlay(self, plant, shifted, height, sim.time)
 	_draw_shell(plant, foot, height, true)
 	_draw_water_contact(foot + Vector2(0, 1), height * 1.02, depth * .8, plant.phase * 7)
 	if plant == focus_plant:
@@ -564,13 +591,19 @@ func _draw_cloud_plant(plant: Sim.Plant, cell_h: float) -> void:
 	var actor: String = plant.type
 	var capstone := Upgrades.capstone(plant.upgrades)
 	if capstone > 0 and _actor_frames.catalog.has("%s-e%d" % [actor,capstone]): actor = "%s-e%d" % [actor,capstone]
-	var pose := DuoVisuals.pose(plant, sim.time) if plant.type == "ultimate-lantern" else {"clip": "idle", "frame": sim.time * 3 + plant.phase}
+	var pose := DuoVisuals.pose(plant, sim.time) if plant.type == "ultimate-lantern" else (
+		EmberMortarVisuals.pose(plant, sim.time) if plant.type in ["ultimate-ember", "ultimate-mortar"]
+		else {"clip": "idle", "frame": sim.time * 3 + plant.phase}
+	)
 	var plate := height
 	if plant.type == "ultimate-cat":
-		plate *= DuoVisuals.FOX_BODY_SCALE
-		DuoVisuals.attached_tails(self, plant, foot, height, sim.rows, sim.time, tint)
+		plate *= DuoVisuals.body_scale(_desktop_drawing)
+		if _desktop_drawing:
+			actor = DuoVisuals.FOX_PC_ACTOR
+		DuoVisuals.attached_tails(self, plant, foot, height, sim.rows, sim.time, tint, _desktop_drawing)
 	if not _actor_frames.draw_pose(self,actor,pose.clip,pose.frame,foot,plate,false,tint):
 		_sprite(plant_texture(plant),foot,plate,false,tint)
+	EmberMortarVisuals.overlay(self, plant, foot, height, sim.time)
 	_draw_shell(plant,foot,height)
 	_draw_upgrade_pips(plant,foot,height)
 	if health_bars!="off": _draw_plant_health_bar(plant,foot,height)
@@ -1056,6 +1089,8 @@ func _draw_zombie(z: Sim.Zombie, cell_h: float) -> void:
 		_draw_status(z, foot, height, lift)
 		_draw_brew_seal(z,foot+Vector2(0,-height*.70+lift))
 		_draw_fox_mark(z, foot + Vector2(9, -height - 29 + lift))
+		if z.revealed_tier >= 4:
+			EmberMortarVisuals.reveal_mark(self, z, foot + Vector2(9, -height - 29 + lift), sim.time)
 	if health_bars != "off" and not z.dying:
 		_draw_health_bar(z, foot, height)
 	if tier_shapes and not z.dying:
@@ -1509,7 +1544,7 @@ func _draw_plant_health_bar(plant: Sim.Plant, foot: Vector2, height: float) -> v
 	var y = foot.y - height - 14.0
 	if plant.type == "ultimate-cat":
 		x += height * .24
-		y = foot.y - height * DuoVisuals.FOX_BODY_SCALE - 10.0
+		y = foot.y - height * DuoVisuals.body_scale(_desktop_drawing) - 10.0
 	if plant.is_lily and plant.on_lily:
 		y += 11.0
 	var hp_ratio = clampf(plant.hp / maxf(1.0, plant.max_hp), 0.0, 1.0)
@@ -1541,7 +1576,12 @@ func _draw_shots() -> void:
 			continue
 		if shot.kind == "mortar" and bool(shot.payload.get("locked", false)):
 			var ground := Geo.to_screen(Vector2(shot.tx, shot.ty + 14), sim.rows)
-			ProjectileArt.paint(self, ProjectileArt.SEAL, ground, Vector2(80, 111), 0.0, Color(1, .83, .63, .83))
+			if bool(shot.payload.get("mega", false)):
+				ProjectileArt.paint(self, ProjectileArt.SEAL, ground, Vector2(150, 200), 0.0, Color(1.0, 0.56, 0.34, 0.92))
+			elif bool(shot.payload.get("ult_mortar", false)):
+				ProjectileArt.paint(self, ProjectileArt.SEAL, ground, Vector2(105, 140), 0.0, Color(1.0, 0.84, 0.52, 0.88))
+			else:
+				ProjectileArt.paint(self, ProjectileArt.SEAL, ground, Vector2(80, 111), 0.0, Color(1, .83, .63, .83))
 		var at := ProjectileArt.screen_position(shot)
 		if visible.has_point(at):
 			var model := ProjectileArt.model_index(shot.src, shot.look, shot.kind)
@@ -1656,8 +1696,8 @@ func _draw_shovel_lift(event: Dictionary, remaining: float) -> void:
 	var shift := foot + Vector2(32.0 * age, -48.0 * lift)
 	var plate := displayed
 	if not shell and plant.type == "ultimate-cat":
-		plate *= DuoVisuals.FOX_BODY_SCALE
-		DuoVisuals.attached_tails(self, plant, shift, displayed, sim.rows, sim.time, tint, true)
+		plate *= DuoVisuals.body_scale(_desktop_drawing)
+		DuoVisuals.attached_tails(self, plant, shift, displayed, sim.rows, sim.time, tint, _desktop_drawing, true)
 	var shape := art.get_size() * plate / art.get_height()
 	var center := shift - Vector2(0, plate * .5)
 	if shell:
@@ -1739,7 +1779,9 @@ func _draw_particles() -> void:
 				if effect.begins_with("siming-"):
 					SimingVisuals.magic(self, p, sim.rows, 1.0 - k)
 				elif effect.begins_with("fox-") or effect in ["lantern-sacrifice", "lantern-arrival"]:
-					DuoVisuals.magic(self, p, sim.rows, 1.0 - k)
+					DuoVisuals.magic(self, p, sim.rows, 1.0 - k, _desktop_drawing)
+				elif effect.begins_with("ember-") or effect.begins_with("mortar-"):
+					EmberMortarVisuals.magic(self, p, sim.rows, 1.0 - k)
 				elif effect.begins_with("v070-"):
 					var parts: PackedStringArray=effect.trim_prefix("v070-").split("-")
 					var family: String=parts[0]
@@ -1851,4 +1893,4 @@ func _draw_floaters() -> void:
 			Color(color.r, color.g, color.b, color.a * k))
 
 func _draw_vital_numbers(canvas: CanvasItem) -> void:
-	_feedback.draw(canvas,sim)
+	_feedback.draw(canvas, sim, _desktop_drawing)

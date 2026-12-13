@@ -298,8 +298,7 @@ func detonate(plant) -> void:
 	var sim = _owner.get_ref()
 	var network := targets(true)
 	var scale := 1.0 + minf(1.5, .15 * network.size())
-	var power := clampi(plant.ultimate_power, Rules.MIN_POWER, Rules.MAX_POWER)
-	var raw := (800.0 + (power - 40) * 20.0) * scale
+	var raw := Rules.fox_detonation_base_damage(plant.ultimate_power) * scale
 	for guest in network:
 		var token := "fox-array:%s:%s:%.6f" % [plant.uid, guest.uid, sim.time]
 		_attack(guest, raw, plant.uid, "fox_link", token, false, "area")

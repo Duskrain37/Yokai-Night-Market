@@ -41,6 +41,9 @@ var _banner_sub: Label = null
 var _banner_band: ColorRect = null
 var _banner_t = 0.0
 var _card_nodes: Array = []
+var _card_tray: HBoxContainer
+var _hud_furniture: Control
+var _endless_shop_view: Control
 var _tool_wave: Button = null
 var _tool_shovel: Button = null
 var _shovel_cursor: Image = null
@@ -56,13 +59,20 @@ var _fan_rows: Array = []
 var _cheat_panel: PanelContainer = null
 var _tutorial_panel: PanelContainer = null
 var _tutorial_label: Label = null
+var _lantern_status: PanelContainer
+var _lantern_status_line: Label
+var _lantern_status_progress: ProgressBar
 var _tutorial_dots: Control = null
 var _tutorial_almanac: Button = null
 var _tutorial_help: Button = null
 var _tutorial_skip: Button = null
+var _tutorial_next: Button = null
 var _tutorial_tasks_box: VBoxContainer = null
 var _tutorial_task_sig := ""
 var _wave_pips: Control = null
+var _endless_preview: PanelContainer
+var _endless_preview_values: Dictionary = {}
+var _endless_preview_wave := 0
 var _danger: Control = null
 var _tooltip: Label = null
 var _speed_pills: Array = []
@@ -129,11 +139,13 @@ func _build_hud() -> void:
 	var sim: Sim = game.sim
 	if not game.mobile:
 		var furniture = Control.new()
+		_hud_furniture = furniture
 		furniture.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		furniture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		furniture.draw.connect(func():
 			furniture.draw_style_box(Art.surface("panel", "normal", Vector2.ZERO), Rect2(14, 12, 270, 190))
-			var tray_width = minf(986, sim.cards.size() * 79 + 15)
+			var count := sim.cards.size()
+			var tray_width := minf(986, count * _card_width(count) + maxi(0, count - 1) * _card_spacing(count) + 20)
 			furniture.draw_style_box(Art.surface("panel", "normal", Vector2.ZERO), Rect2(294 + (986 - tray_width) / 2, 12, tray_width, 132))
 			furniture.draw_style_box(Art.surface("panel", "normal", Vector2.ZERO), Rect2(1290, 12, 196, 78)))
 		add_child(furniture)
@@ -178,14 +190,35 @@ func _build_hud() -> void:
 	_wave_pips.draw.connect(_draw_wave_pips)
 	left.add_child(_wave_pips)
 
+	if not game.mobile:
+		_build_endless_preview(left)
+		_lantern_status = Ui.panel(.94, Color("#b99154"))
+		_lantern_status.name = "LanternRealmStatus"
+		_lantern_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		left.add_child(_lantern_status)
+		var realm_column := Ui.vbox(4)
+		_lantern_status.add_child(realm_column)
+		_lantern_status_line = Ui.label("", 16, Ui.GOLD_BRIGHT)
+		realm_column.add_child(_lantern_status_line)
+		_lantern_status_progress = ProgressBar.new()
+		_lantern_status_progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_lantern_status_progress.show_percentage = false
+		_lantern_status_progress.max_value = 1.0
+		_lantern_status_progress.step = 0.0
+		_lantern_status_progress.custom_minimum_size.y = 5
+		_lantern_status_progress.add_theme_stylebox_override("background", Ui.flat(Color("#132a2b"), Color("#635b46"), 4, 1))
+		_lantern_status_progress.add_theme_stylebox_override("fill", Ui.flat(Color("#ce9f54"), Color.TRANSPARENT, 4, 0))
+		realm_column.add_child(_lantern_status_progress)
+		_lantern_status.hide()
+
 	# 建议压在灯笼与屋檐上会看不清：给一块窄暗底，字用亮色
 	var hint_plate = PanelContainer.new()
 	hint_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hint_plate.add_theme_stylebox_override("panel", Ui.flat(
-		Color(0.05, 0.06, 0.08, 0.62), Color(Ui.GOLD_DIM.r, Ui.GOLD_DIM.g,
+		(Color(0.05, 0.06, 0.08, 0.62) if game.mobile else Ui.NOTICE_PLATE), Color(Ui.GOLD_DIM.r, Ui.GOLD_DIM.g,
 			Ui.GOLD_DIM.b, 0.28), 6, 1))
 	left.add_child(hint_plate)
-	_hint_label = Ui.label("", 17, Color(0.94, 0.90, 0.82))
+	_hint_label = Ui.label("", 17, Color(0.94, 0.90, 0.82)) if game.mobile else Ui.explanation("", 17)
 	_hint_label.custom_minimum_size = Vector2(258, 0)
 	_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint_plate.add_child(_hint_label)
@@ -227,15 +260,8 @@ func _build_hud() -> void:
 	cards.alignment = BoxContainer.ALIGNMENT_CENTER
 	cards.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(cards)
-	_card_nodes.clear()
-	for i in sim.cards.size():
-		var card = CardButton.new()
-		card.index = i
-		card.card_id = String(sim.cards[i]["id"])
-		card.hud = self
-		card.custom_minimum_size = Vector2(74, 116)
-		cards.add_child(card)
-		_card_nodes.append(card)
+	_card_tray = cards
+	refresh_cards()
 
 	# 卡槽右边的战斗速度：随时切，含 0.1x 救场档
 	var speed_box := VBoxContainer.new()
@@ -384,6 +410,14 @@ func _build_tutorial() -> void:
 	_tutorial_help.pressed.connect(_toggle_cheat)
 	_tutorial_help.hide()
 	lesson_actions.add_child(_tutorial_help)
+	if not game.mobile:
+		_tutorial_next = Ui.button("下一步", 17, 132, 38, true)
+		_tutorial_next.tooltip_text = "结束这段演示，继续学习下一种草木。"
+		_tutorial_next.pressed.connect(func():
+			if game.sim != null and game.sim.advance_tutorial_plant_demo():
+				_refresh_tutorial())
+		_tutorial_next.hide()
+		lesson_actions.add_child(_tutorial_next)
 	var quit = Ui.button("退出教程", 15, 132, 32)
 	quit.pressed.connect(func(): game.back_to_menu())
 	lesson_actions.add_child(quit)
@@ -414,7 +448,7 @@ func _ask_skip_tutorial() -> void:
 	var box := Ui.vbox(16)
 	panel.add_child(box)
 	box.add_child(Ui.title("要跳过教程吗", 30, Ui.GOLD_BRIGHT))
-	var text := Ui.label("跳过以后，随时能从开始界面的「训练与教程」重新进来。三课可以分开选，想补哪一课都行。", 18)
+	var text := Ui.label("每一课都可以单独练习。跳过后，随时可以从封面进入「训练与教程」，再选想学的课程。", 18)
 	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	text.custom_minimum_size.x = 500
 	box.add_child(text)
@@ -443,6 +477,8 @@ func _draw_tutorial_dots() -> void:
 		if step == "show": step = String(sim.tutorial.demo)
 	elif lesson == 3:
 		order = ["tasks"]
+	elif lesson == 4:
+		order = ["wish", "evolve", "skill", "finishing"]
 	var index = order.find(step)
 	for i in order.size():
 		var color = Ui.GOLD if i <= index else Color(1, 1, 1, 0.25)
@@ -515,6 +551,10 @@ func _draw_endless_status(sim: Sim) -> void:
 	var font := Ui.medium_font()
 	var font_px := 19 if game.mobile else Ui.font_size(16)
 	_wave_pips.draw_string(font, Vector2(8, 18), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, font_px, Ui.GOLD_BRIGHT)
+	if not game.mobile and int(sim.endless_shop.counts.get("paper_decoy", 0)) > 0:
+		var decoys := "纸符 %d 张" % int(sim.endless_shop.paper_decoys)
+		_wave_pips.draw_string(font, Vector2(8, 18), decoys, HORIZONTAL_ALIGNMENT_RIGHT,
+			_wave_pips.size.x - 16.0, Ui.font_size(15), Ui.TEXT_DIM)
 	var pressure := sim.endless_pressure()
 	var multiplier := "%.2f" % pressure if pressure < 100000.0 else EndlessUI.compact(pressure)
 	var metrics := "压迫 %s×   纪录 %d 波" % [multiplier, sim.endless_record_best]
@@ -522,10 +562,121 @@ func _draw_endless_status(sim: Sim) -> void:
 		Ui.fit_font(font, metrics, _wave_pips.size.x - 16, font_px), Ui.JADE_LIGHT)
 
 
+func _build_endless_preview(left: VBoxContainer) -> void:
+	_endless_preview = PanelContainer.new()
+	_endless_preview.name = "EndlessNextWave"
+	_endless_preview.custom_minimum_size.x = 258
+	_endless_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_endless_preview.add_theme_stylebox_override("panel", Art.surface("panel", "normal", Vector2(12, 8)))
+	left.add_child(_endless_preview)
+	var box := Ui.vbox(4)
+	_endless_preview.add_child(box)
+	box.add_child(Ui.strong("下一波的基础倍率", 16, Ui.GOLD_BRIGHT))
+	var metrics := Ui.hbox(8)
+	box.add_child(metrics)
+	for metric in [["hp", "气血"], ["count", "数量"], ["speed", "移速"]]:
+		var column := Ui.vbox(0)
+		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		metrics.add_child(column)
+		var caption := Ui.label(String(metric[1]), 14, Ui.TEXT_DIM)
+		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		column.add_child(caption)
+		var value := Ui.strong("", 16, Ui.JADE_LIGHT)
+		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		value.clip_text = true
+		column.add_child(value)
+		_endless_preview_values[String(metric[0])] = value
+	_endless_preview.hide()
+
+
+func _refresh_endless_preview(sim: Sim) -> void:
+	if _endless_preview == null:
+		return
+	_endless_preview.visible = sim.endless_active and sim.time < sim.endless_rest_until
+	if not _endless_preview.visible:
+		return
+	var wave := sim.endless_wave + 1
+	if wave == _endless_preview_wave:
+		return
+	_endless_preview_wave = wave
+	var scaling := Content.endless_scaling(sim.level, wave)
+	for key in _endless_preview_values:
+		var value := float(scaling[key])
+		var number := "%.2f" % value if value < 1000.0 else String.num_scientific(value)
+		_endless_preview_values[key].text = "×" + number
+
+
+func _card_width(count: int) -> int:
+	return 63 if count >= 14 else (68 if count == 13 else 74)
+
+
+func _card_spacing(count: int) -> int:
+	return 4 if count > 12 else 5
+
+
+func refresh_cards() -> void:
+	if _card_tray == null or game.sim == null:
+		return
+	var cards: Array = game.sim.cards
+	var unchanged := _card_nodes.size() == cards.size()
+	if unchanged:
+		for i in cards.size():
+			if _card_nodes[i].card_id != String(cards[i].id):
+				unchanged = false
+				break
+	if unchanged:
+		return
+	if card_selected >= 0 and (card_selected >= cards.size() or card_selected >= _card_nodes.size() \
+			or _card_nodes[card_selected].card_id != String(cards[card_selected].id)):
+		card_selected = -1
+		transplant_source = null
+	_hover_card = -1
+	for old in _card_nodes:
+		_card_tray.remove_child(old)
+		old.queue_free()
+	_card_nodes.clear()
+	_placement_signature = Vector4i(-1, -1, -1, -1)
+	_card_tray.add_theme_constant_override("separation", _card_spacing(cards.size()))
+	for index in cards.size():
+		var card := CardButton.new()
+		card.index = index
+		card.card_id = String(cards[index].id)
+		card.hud = self
+		card.custom_minimum_size = Vector2(_card_width(cards.size()), 116)
+		_card_tray.add_child(card)
+		_card_nodes.append(card)
+	if _hud_furniture != null:
+		_hud_furniture.queue_redraw()
+
+
+func refresh_endless_shop() -> void:
+	if game == null or game.mobile or result_mode or pause_mode_ui:
+		return
+	var sim: Sim = game.sim
+	var opened := sim != null and sim.endless_shop_open()
+	if opened and not is_instance_valid(_endless_shop_view):
+		card_selected = -1
+		transplant_source = null
+		set_shovel_mode(false)
+		close_fan()
+		_endless_shop_view = preload("res://ui/endless_shop_view.gd").new()
+		_endless_shop_view.game = game
+		add_child(_endless_shop_view)
+	elif not opened and is_instance_valid(_endless_shop_view):
+		_endless_shop_view.hide()
+		_endless_shop_view.queue_free()
+		_endless_shop_view = null
+
+
 func refresh() -> void:
 	var sim: Sim = game.sim
 	if sim == null or result_mode:
 		return
+	if not game.mobile and sim.endless_active:
+		refresh_cards()
+		refresh_endless_shop()
+	_refresh_endless_preview(sim)
+	_refresh_lantern_status(sim)
 	if _factor_label!=null:
 		_refresh_nightmare_limits(sim)
 	if _sun_label != null:
@@ -569,7 +720,9 @@ func refresh() -> void:
 	for card in _card_nodes:
 		var tip := String(_placement_warnings.get(card.card_id, Almanac.plant_pitch(card.card_id)))
 		if not game.mobile:
-			tip = "快捷键 %s\n%s" % [card._key_caption(), tip]
+			var shortcut: String = card._key_caption()
+			if not shortcut.is_empty():
+				tip = "快捷键 %s\n%s" % [shortcut, tip]
 		var state := _card_state(card.index)
 		if card.state != state or card.tooltip_text != tip or state.taught:
 			card.tooltip_text = tip
@@ -603,10 +756,12 @@ func refresh() -> void:
 			if not String(sim.banner.get("subtitle", "")).is_empty():
 				_banner_sub.text = String(sim.banner.subtitle)
 			_banner_sub.modulate.a = a
-			_banner_band.visible = big or ceremony
-			var band_color := Color(0.02, 0.03, 0.04, 0.80) if game.mobile else Color(0.02, 0.02, 0.03, 0.78)
+			_banner_band.visible = big or ceremony or not game.mobile
+			if not game.mobile and not big and not ceremony and _banner_sub.text.is_empty():
+				_banner_band.offset_bottom = 214.0 + banner_shift
+			var band_color := Color(0.02, 0.03, 0.04, 0.80) if game.mobile else Ui.NOTICE_PLATE
 			_banner_band.color = Color.TRANSPARENT if ultimate else band_color
-			_banner_band.modulate.a = a if ultimate else a * 0.85
+			_banner_band.modulate.a = a * 0.85 if game.mobile and not ultimate else a
 			if ultimate:
 				_banner_band.queue_redraw()
 		else:
@@ -637,6 +792,29 @@ func _draw_ultimate_banner() -> void:
 	if String(banner.get("style", "")) == "ultimate":
 		var stage := 1.0 - float(banner.t) / maxf(.01, float(banner["max"]))
 		SimingVisuals.banner(_banner_band, _banner_band.size, stage)
+
+
+func _refresh_lantern_status(sim: Sim) -> void:
+	if _lantern_status == null:
+		return
+	var tier := sim.lantern_realm_tier
+	_lantern_status.visible = tier > 0
+	if tier == 0:
+		return
+	var low := maxf(sim.lantern_below_2_t, sim.lantern_below_3_t)
+	if low > 0.0:
+		var remaining := maxf(0.0, 8.0 - low)
+		var target := "一境" if sim.lantern_below_2_t >= sim.lantern_below_3_t else "二境"
+		_lantern_status_line.text = "还剩 %.1f 秒降到%s" % [remaining, target]
+		_lantern_status_progress.value = remaining / 8.0
+	elif tier < 3:
+		var threshold := 2000 if tier == 1 else 5000
+		var target := "二境" if tier == 1 else "三境"
+		_lantern_status_line.text = "还差 %d 香火升到%s" % [maxi(0, threshold - int(sim.sun)), target]
+		_lantern_status_progress.value = clampf(float(sim.sun) / threshold, 0.0, 1.0)
+	else:
+		_lantern_status_line.text = "不夜灯尊已升到三境"
+		_lantern_status_progress.value = 1.0
 
 
 ## 失败建议要对着这一夜真实发生过的事说。按"最该先改的那一件"排：
@@ -678,7 +856,7 @@ func _refresh_nightmare_limits(sim: Sim) -> void:
 	_factor_alert.visible = not alerts.is_empty() and sim.time < _factor_alert_until
 
 
-func _loss_advice(summary: Dictionary, breached_rows: Array) -> String:
+func _loss_advice(summary: Dictionary, breach: Dictionary) -> String:
 	var empty_rows: Array = summary.get("empty_rows", [])
 	if not empty_rows.is_empty():
 		return "第 %s 行整夜没人守。先把每一行都铺上一个，再谈升阶。" % [
@@ -688,10 +866,9 @@ func _loss_advice(summary: Dictionary, breached_rows: Array) -> String:
 	if int(summary.get("plants_lost", 0)) >= 4:
 		return "这一夜倒了 %d 株。前排补不上时，先种石磨挡一口，别硬堆输出。" % int(
 			summary.get("plants_lost", 0))
-	if not breached_rows.is_empty():
-		return "门神用完了，第 %s 行被穿了过去。给那一行补一株石磨，或把肉盾往前挪一格。" % [
-			"、".join(breached_rows.map(func(x): return str(int(x))))]
-	return "门神用完了，这一路被穿了过去。补一株石磨再试。"
+	if not breach.is_empty():
+		return "可以给失守的那一行补一株石磨，或把挡在前面的草木往前挪一格。"
+	return "再试时，可以先给每一行布防，再逐步补足火力。"
 
 
 func _format_speed(value: float) -> String:
@@ -703,7 +880,7 @@ func _format_speed(value: float) -> String:
 func _hint_text() -> String:
 	var sim: Sim = game.sim
 	if sim.endless_active:
-		return "可继续布阵，点「唤波」提前开战。" if sim.time < sim.endless_rest_until else ""
+		return "点击「唤波」可提前开战。" if sim.time < sim.endless_rest_until else ""
 	if sim.boss!=null:
 		if sim.boss.id == "magistrate-bound":
 			return "守住恶首所在的两行。鬼官受限时只会点名，无法发动重判或号令。"
@@ -786,28 +963,28 @@ func _card_is_taught(card_id: String) -> bool:
 
 
 const TUTORIAL_PLANT_TEXT := {
-	"lantern": ["产能 · 红灯笼", "请红灯笼站在金框里。等一会儿，点它吐出来的香火。"],
-	"wall": ["防御 · 石磨", "把石磨放到金框里。它能拦住来咬草木的恶客。"],
-	"shooter": ["射弹 · 签筒", "把签筒摆在石磨后面的金框里。它会把竹签直直射出去。"],
-	"lobber": ["抛弹 · 汤圆仔", "打在牌上的竹签伤不到持牌鬼的身子。把汤圆仔摆进金框，看汤圆从盾牌上面飞过去。"],
-	"censer": ["群攻 · 香炉", "把香炉摆进金框。恶客靠得近，一团香雾就能打到好几个。"],
-	"umbrella": ["近战 · 纸伞", "请纸伞站在金框里。恶客走到它跟前，伞会一下子收住它。"],
-	"bomb": ["灰烬 · 爆竹", "三位恶客正在金框旁边原地踏步。把爆竹摆进金框，一次炸到三个。"],
-	"cat": ["追魂 · 狐尾灯", "把狐尾灯摆进金框。它能追着别行的恶客打。"],
-	"torch": ["辅助 · 炭火盆", "把炭火盆放到签筒前面的金框。看看竹签穿过火盆后有什么变化。"],
-	"done": ["这一课成了", "每种草木都有合适的位置。遇到不同的恶客，可以换一种办法。"],
+	"lantern": ["红灯笼能产香火", "点击亮起的红灯笼卡，再点棋盘上的金框。红灯笼产出香火后，点一下那团香火就能收下。"],
+	"wall": ["石磨能挡住恶客", "把石磨种在金框里。等恶客走到石磨面前，看看它会停在哪里。"],
+	"shooter": ["签筒能向前发射竹签", "把签筒种在石磨后面的金框里。先看竹签怎样飞过石磨，再看它碰到持牌鬼的盾牌会怎样。"],
+	"lobber": ["汤圆仔能把汤圆抛过盾牌", "持牌鬼的盾牌挡住了竹签。把汤圆仔种在金框里，看看汤圆能打中持牌鬼的什么地方。"],
+	"censer": ["香炉能同时伤到几个恶客", "把香炉种在金框里。等恶客走近后，看看哪几名恶客会被香雾打中。"],
+	"umbrella": ["纸伞能收走靠近的普通恶客", "把纸伞种在金框里。等普通恶客走到纸伞面前，看看纸伞怎样收妖。"],
+	"bomb": ["爆竹能炸退聚在一起的恶客", "三名恶客在金框旁原地踏步。把爆竹种在金框里，等它炸开，看看三名恶客会怎样。"],
+	"cat": ["狐尾灯的火灵能追到另一行", "把狐尾灯种在金框里。留意恶客在哪一行，再看火灵会飞到哪一行。"],
+	"torch": ["炭火盆能点着经过的竹签", "把炭火盆种在签筒前面的金框里。对照竹签经过火盆前后的样子。"],
+	"done": ["第 2 课完成", "先看恶客从哪里来、有哪种护具，再决定选什么草木、把它种在哪一格。"],
 }
 
 const TUTORIAL_DEMO_TEXT := {
-	"lantern": ["香火飘出来了", "红灯笼会一直产香火。收下香火，才能请更多草木。"],
-	"wall": ["石磨把恶客拦住了", "看石磨头顶的耐久。恶客咬它的时候，后面的格子还很安全。"],
-	"shooter": ["竹签飞过了石磨", "签筒能隔着友方草木打。竹签先打持牌鬼的盾牌，看它的身子还没受伤。"],
-	"lobber": ["汤圆翻过盾牌", "看汤圆落下的位置。持牌鬼的耐久会掉，盾牌还在它手里。"],
-	"censer": ["一阵香雾打中一群", "靠香炉近的恶客会一起受伤，旁边一行也能沾到香雾。"],
-	"umbrella": ["纸伞正在收妖", "普通恶客一靠近，就会被纸伞吞进伞里。碰上大型恶客，纸伞只能咬它。"],
-	"bomb": ["爆竹炸开了", "爆竹只响一次，炸完会退场。灰烬草木适合留来救急。"],
-	"cat": ["火灵追到另一行", "狐尾灯看见了别行的恶客，打出去的火灵会拐弯追过去。"],
-	"torch": ["竹签带上了火", "炭火盆把经过它的竹签点着。不同的辅助草木各有各的帮法。"],
+	"lantern": ["红灯笼产出了香火", "红灯笼每隔一段时间就会产出香火。收下这些香火，就能请来更多草木。"],
+	"wall": ["石磨拦住了恶客", "恶客停下来咬石磨，石磨的耐久会慢慢减少。趁恶客停下，可以让后排草木出手。"],
+	"shooter": ["竹签飞过石磨，打中了盾牌", "竹签能穿过己方的石磨。碰到持牌鬼时，竹签先打盾牌，持牌鬼的身体还没有受伤。"],
+	"lobber": ["汤圆越过盾牌，打中了持牌鬼", "汤圆从上方落下，所以持牌鬼的身体受了伤，盾牌仍然在它手里。"],
+	"censer": ["同一片香雾打中了几名恶客", "香炉附近的恶客会同时受伤。站在相邻一行的恶客离香炉够近时，也会被香雾打中。"],
+	"umbrella": ["纸伞正在收妖", "普通恶客走到纸伞跟前，就会被收进伞里。大型恶客体型太大，纸伞只能咬伤它。"],
+	"bomb": ["爆竹炸开了", "爆竹只炸一次，炸完就会退场。恶客靠得很近时，用爆竹可以一起攻击它们。"],
+	"cat": ["火灵拐弯追上了恶客", "狐尾灯选中了另一行的恶客。它放出的火灵会转弯，追到那名恶客身边。"],
+	"torch": ["炭火盆点着了竹签", "竹签穿过炭火盆后带上了火。让签筒站在火盆后面，竹签就能经过火盆。"],
 }
 
 
@@ -823,27 +1000,34 @@ func _refresh_tutorial() -> void:
 	if lesson == 1:
 		copy = {
 			"collect": ["第一步 · 先把这团香火收下",
-				"街上那团发亮的东西就是香火，点一下就能收进账。这一课里它不会自己消失，不用着急。"],
-			"plant": ["第二步 · 请一株签筒出摊",
-				"点最上面那排正在发光的「签筒」，再点靠后的一个空格把它种下。签筒只打自己这一行、正前方的一条线，站在它前面的恶客才够得着。"],
+				"点击棋盘上那团发亮的香火，把它收下来。这一课里，这团香火会一直等你来收。"],
+			"plant": ["第二步 · 种一株签筒",
+				"点击顶部亮起的签筒卡，再点棋盘左侧的空格。签筒会用竹签攻击同一行、站在它右边的恶客。"],
 			"upgrade": ["第三步 · 给签筒升一阶",
-				"点一下签筒，在展开的扇叶里选「连发」，花 %d 香火。升阶是这游戏最要紧的事：一株草木最多学两路，只有一路能练到三阶，落子之前先想清楚它要守哪一行。" % cost],
-			"wall": ["第四步 · 请石磨挡在前面",
-				"点正在发光的「石磨」，种在签筒右边那一格，花 %d 香火。石磨自己不打人，它的用处是站在前面挨咬，让后面的签筒安心出手。" % wall_cost],
-			"battle": ["第五步 · 看它们自己干活",
-				"恶客从右边过来了。石磨会拦住它，签筒会自动朝它开火。这一步你只要看着就行。"],
-			"finishing": ["守住了",
-				"接下来看看草木还有哪些别的本事。"],
-			"done": ["这一课成了",
-				"收香火、请草木、升阶、挡在前面，四件事都在手上了。"],
+				"点击刚种下的签筒，再点进化扇上的「连发」。这次升阶要花 %d 香火。一株草木最多选两条进化路线，其中只有一条能升到三阶。" % cost],
+			"wall": ["第四步 · 让石磨挡在前面",
+				"点击亮起的石磨卡，把石磨种在签筒右边紧挨着的一格。这一步要花 %d 香火。恶客会先停下来咬石磨，后面的签筒仍能发射竹签。" % wall_cost],
+			"battle": ["第五步 · 看石磨和签筒怎样配合",
+				"恶客正从右边走来。留意它在哪一格停下，再看签筒能否从石磨后面打中它。草木会自己行动，你可以先观察。"],
+			"finishing": ["草木守住了这一行",
+				"下一课会演示其他草木的本事，以及它们适合站在哪一格。"],
+			"done": ["第 1 课完成",
+				"你已经学会收香火、种草木、给草木升阶，还摆出了一组能互相配合的草木。"],
 		}
 	elif lesson == 2:
 		copy = TUTORIAL_PLANT_TEXT if step != "show" else {"show": TUTORIAL_DEMO_TEXT.get(String(sim.tutorial.demo), [])}
+	elif lesson == 4:
+		copy = {
+			"wish": ["第一步 · 看红灯笼攒愿力", "三株红灯笼各有一条三阶路线。中央这株已有 99 点愿力。它下次产香时就能攒到 100 点，请点击收下那团香火。"],
+			"evolve": ["第二步 · 让中央的红灯笼终极进化", "点击中央的红灯笼，再点原来三阶扇叶上的「终极进化」。确认前看清提示。两旁的红灯笼会献祭，中央的红灯笼会变成不夜灯尊。"],
+			"skill": ["第三步 · 试试点亮天明", "点中不夜灯尊，再点状态栏里发亮的技能图标「点亮天明」。战场会被灯光照亮，场上的恶客会受到灼烧。"],
+			"finishing": ["不夜灯尊照亮了战场", "你完成了献祭和进化，也用出了主动技能。开战后，还可以在图鉴的门道考里查看愿力和愿能的详细规则。"],
+		}
 	else:
 		copy = {
 			"tasks": ["第三课 · 去哪里找玩法",
 				"图鉴能查草木和恶客的本事。想换难度，可以在开战前回到封面，打开设置再选。" if game.mobile else
-				"图鉴的「门道考」讲地图、伤害和进化。想换难度，可以在开战前回到封面，打开设置再选。"],
+				"打开图鉴里的「门道考」，可以了解地图规则、伤害算法和进化方法。请在本课试一遍下面的三项操作。今后想换难度，请在开战前从封面打开设置。"],
 			"done": ["这一课成了",
 				"想再看草木和恶客的本事，可以从封面或暂停菜单打开图鉴。" if game.mobile else
 				"以后遇到新规则，可以从封面或暂停菜单打开图鉴，翻到门道考。"],
@@ -855,6 +1039,8 @@ func _refresh_tutorial() -> void:
 		_tutorial_almanac.visible = lesson == 3 and step == "tasks"
 	if _tutorial_help != null:
 		_tutorial_help.visible = lesson == 3 and step == "tasks"
+	if _tutorial_next != null:
+		_tutorial_next.visible = lesson == 2 and step == "show"
 	if _tutorial_panel != null:
 		_tutorial_panel.offset_top = -326.0 if lesson == 3 else -186.0
 	_refresh_tutorial_tasks(sim, lesson)
@@ -896,6 +1082,11 @@ func _on_card(index: int) -> void:
 	if sim == null:
 		return
 	if game.tutorial_active and sim.tutorial_lesson == 2 and not _card_is_taught(String(sim.cards[index].id)):
+		var lesson_step := String(sim.tutorial_step())
+		if lesson_step == "show":
+			sim.deny("请先看完眼前的演示。下一张卡亮起后，就可以继续。", _mouse())
+		elif Content.PLANTS.has(lesson_step):
+			sim.deny("这一步请先选「%s」，再点棋盘上的金框。" % Content.PLANTS[lesson_step].name, _mouse())
 		return
 	if game.tutorial_active and int(sim.tutorial.get("lesson", 1)) == 1:
 		var step = sim.tutorial_step()
@@ -976,16 +1167,16 @@ func try_open_menu(plant, at: Vector2) -> void:
 			return
 	if plant.is_lily and sim.main_plant_at(plant.col, plant.row) != null:
 		plant = sim.main_plant_at(plant.col, plant.row)
-	if plant.is_lily:
+	if game.mobile and plant.is_lily:
 		sim.deny("夜莲只是浮台，不能升阶；点上面的草木", at)
 		return
-	if String(plant.type) == "bomb":
+	if game.mobile and String(plant.type) == "bomb":
 		sim.deny("爆竹是一次性的，无法升阶", at)
 		return
-	if String(plant.type) == "kelp":
+	if game.mobile and String(plant.type) == "kelp":
 		sim.deny("缠魂藻一次即沉，无法升阶", at)
 		return
-	if not plant.is_ultimate and Upgrades.paths_for(String(plant.type)).is_empty():
+	if game.mobile and not plant.is_ultimate and Upgrades.paths_for(String(plant.type)).is_empty():
 		sim.deny("此物无法升阶", at)
 		focus_plant = plant
 		_build_fan(plant, at)
@@ -1127,9 +1318,11 @@ func _confirm_ultimate() -> void:
 	var status := sim.ultimate_status(plant)
 	if not bool(status.get("ready", false)) or is_instance_valid(_confirmation):
 		return
-	var description := ("确认后会献祭场上所有同种草木。你选中的%s留在原地完成进化，其余 %d 株会消失。\n\n" +
-		"消耗 %d 香火。预计愿能 %d。所选草木的龟甲罩和脚下的夜莲会保留。") % [
+	var description := ("你选中的%s会留在原地完成进化。其余所有同种草木都会献祭，共 %d 株。\n\n" +
+		"本次花费 %d 香火，预计获得 %d 愿能。龟甲罩和脚下的夜莲会保留。") % [
 		plant.def.name, status.sacrifice_count, status.cost, status.power]
+	if not game.mobile and plant.type in sim.endless_shop.unlocked_twin_ultimates:
+		description += " 场上已进化的同宗草木也会保留。"
 	var modal := _ask("终极进化 · %s" % Ultimates.DEFINITIONS[plant.type].name, description, "确认进化")
 	modal.accepted.connect(func():
 		_confirmation = null
@@ -1183,7 +1376,7 @@ func _mouse() -> Vector2:
 
 # ── 作弊 ────────────────────────────────────────────────────────────────────
 func blocks_simulation() -> bool:
-	return cheat_open or is_instance_valid(_confirmation)
+	return cheat_open or is_instance_valid(_confirmation) or is_instance_valid(_endless_shop_view)
 
 
 func set_cheats_enabled(enabled: bool) -> void:
@@ -1426,7 +1619,8 @@ func _build_pause() -> void:
 	mute.pressed.connect(func():
 		game.set_setting("sound", not bool(game.settings["sound"])))
 	footer.add_child(mute)
-	var back = Ui.button("回到封面", 17, 0, 44,true)
+	var can_save: bool = not game.mobile and game.sim != null and not game.sim.training and not game.tutorial_active
+	var back = Ui.button("保存并返回封面" if can_save else "回到封面", 17, 0, 44,true)
 	back.pressed.connect(func(): game.back_to_menu())
 	footer.add_child(back)
 	for button in [mute,back]:button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -1437,6 +1631,20 @@ func resume() -> void:
 
 
 # ── 结算 ────────────────────────────────────────────────────────────────────
+static func breach_result_text(record: Dictionary) -> String:
+	var breach: Dictionary = record.get("breach", {})
+	if breach.is_empty():
+		return ""
+	var wave := ("无尽第 %d 波" if record.has("endless") else "第 %d 大波") % int(breach.wave)
+	return "%s，%s冲破了第 %d 行防线。" % [wave, String(breach.guest), int(breach.row)]
+
+
+func _add_breach_result(box: VBoxContainer) -> void:
+	var text := breach_result_text(result)
+	if not text.is_empty():
+		box.add_child(Ui.strong(text, 21, Ui.BAD))
+
+
 func _build_result() -> void:
 	var shade = ColorRect.new()
 	shade.color = Color(0.02, 0.04, 0.06, 0.55)
@@ -1475,10 +1683,11 @@ func _build_result() -> void:
 	var level = Content.get_level(int(result.get("level_id", 1)))
 	var subtitle = "%s·%s · %s" % [level["day_name"], level["day_sub"], level["name"]]
 	if bool(result.get("tutorial", false)):
-		subtitle = "新手教程 · 第 %d 课" % clampi(int(result.get("tutorial_lesson", 1)), 1, 3)
+		subtitle = "新手教程 · 第 %d 课" % int(result.get("tutorial_lesson", 1))
 	elif bool(result.get("training", false)):
 		subtitle = "训练场"
 	titles.add_child(Ui.label(subtitle, 18, Ui.TEXT_DIM))
+	_add_breach_result(box)
 	box.add_child(Ui.hline(Ui.GOLD_DIM, 1.0))
 
 	var detail_scroll = ScrollContainer.new()
@@ -1542,8 +1751,10 @@ func _build_result() -> void:
 			stat_rows.append(["最险时刻", "%s · 场上 %d 只" % [
 				Content.wave_text(played, maxi(0,int(summary.get("riskiest_wave",0))-1)),
 				int(summary.get("risk_peak", 0))]])
-		stat_rows.append(["被突破", "没有" if breached_rows.is_empty() else "%d 处 · 第 %s 行" % [
-			mowers_used, "、".join(breached_rows.map(func(x): return str(int(x))))]])
+		var gates_reached := "没有"
+		if not breached_rows.is_empty():
+			gates_reached = "第 %s 行" % "、".join(breached_rows.map(func(x): return str(int(x))))
+		stat_rows.append(["恶客到过门前", gates_reached])
 	for row in stat_rows:
 		var key = Ui.label(String(row[0]), 17, Ui.TEXT_DIM)
 		key.custom_minimum_size = Vector2(96, 0)
@@ -1561,11 +1772,13 @@ func _build_result() -> void:
 	detail_box.add_child(Ui.spacer(6))
 	var comment = ""
 	if bool(result.get("tutorial", false)):
-		match clampi(int(result.get("tutorial_lesson", 1)), 1, 3):
+		match int(result.get("tutorial_lesson", 1)):
 			2:
-				comment = "五种草木的脾气都见过了。下一课讲摊外的几件事。"
+				comment = "你已经见过九种草木的本事。下一课会教你查规则和使用训练工具。"
 			3:
-				comment = "三课都上完了。挑一夜出摊吧，往后守不住还能回来重看。"
+				comment = "你已经会查规则和使用训练工具。" if game.mobile else "下一课会带你亲手完成一次终极进化。"
+			4:
+				comment = "你学会了让草木终极进化，也用出了不夜灯尊的技能。现在可以挑一夜试试。"
 			_:
 				comment = "灯、签、磨都齐了。下一课看看草木还有哪些别的本事。"
 	elif won:
@@ -1573,7 +1786,7 @@ func _build_result() -> void:
 		if game.sim.difficulty=="nightmare":
 			comment="本夜使用了调整，红星与因子徽章未记入。" if game.sim.cheated else ("噩梦已破 · 收下红星与 %d 因子朱印。" % game.sim.factor_points() if game.sim.factor_points()>0 else "噩梦已破 · 第四颗红星已点亮。")
 	else:
-		comment = _loss_advice(summary, breached_rows)
+		comment = _loss_advice(summary, result.get("breach", {}))
 	var comment_label = Ui.label(comment, 18, Ui.TEXT)
 	comment_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	detail_box.add_child(comment_label)
@@ -1583,8 +1796,8 @@ func _build_result() -> void:
 	row1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_child(row1)
 	if bool(result.get("tutorial", false)):
-		var lesson := clampi(int(result.get("tutorial_lesson", 1)), 1, 3)
-		if lesson < 3:
+		var lesson := int(result.get("tutorial_lesson", 1))
+		if lesson < (3 if game.mobile else 4):
 			var next = Ui.button("开始下一关教程", 23, 268, 56, true)
 			next.set_meta("primary", true)
 			next.pressed.connect(func(): game.start_tutorial(lesson + 1))
@@ -1620,6 +1833,8 @@ func _build_result() -> void:
 		action.size_flags_stretch_ratio = 1.3 if action.get_meta("primary", false) else 1.0
 	row2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_child(row2)
+	if not game.mobile:
+		preload("res://ui/run_recap.gd").add_button(row2, self, result)
 	var almanac = Ui.button("图鉴", 17, 0, 38)
 	almanac.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	almanac.pressed.connect(func(): game.open_almanac("plant", 0))
@@ -1634,6 +1849,7 @@ func _build_endless_result(box: VBoxContainer) -> void:
 	var report: Dictionary = result.endless
 	box.add_child(Ui.title("无尽结算", 44, Ui.GOLD_BRIGHT))
 	box.add_child(Ui.strong(EndlessUI.result_heading(report), 24, Ui.JADE_LIGHT))
+	_add_breach_result(box)
 	if bool(report.get("new_record", false)):
 		box.add_child(Ui.strong("新纪录", 23, Ui.GOLD_BRIGHT))
 	box.add_child(Ui.hline(Ui.GOLD_DIM))
@@ -1647,6 +1863,8 @@ func _build_endless_result(box: VBoxContainer) -> void:
 	box.add_child(spring)
 	var actions := Ui.hbox(12)
 	box.add_child(actions)
+	if not game.mobile:
+		preload("res://ui/run_recap.gd").add_button(actions, self, result)
 	for action in [["再来一次", game.restart_run], ["换一夜", game.show_levels], ["回到封面", game.back_to_menu]]:
 		var button := Ui.button(action[0], 21, 0, 54, action[0] == "再来一次")
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1667,6 +1885,8 @@ class CardButton extends Control:
 
 	func _key_caption() -> String:
 		var physical = hud.game.bound_key("card_%d" % (index + 1))
+		if physical <= 0:
+			return ""
 		if physical != _binding_physical:
 			_binding_physical = physical
 			var code = physical if DisplayServer.get_name() == "headless" else DisplayServer.keyboard_get_keycode_from_physical(physical)
@@ -1747,8 +1967,15 @@ func _on_active_skill() -> void:
 	if focus_plant==null:return
 	if not game.active_skill_panel_enabled():game.sim.deny("当前仅开启右键图标施放",focus_plant.pos);return
 	var ultimate: bool = focus_plant.is_ultimate
-	var activated: bool = game.sim.activate_skill(focus_plant)
+	var activated := trigger_active_skill(focus_plant)
 	if activated and ultimate and game.mobile:
 		close_fan()
 	_sync_fan()
 	refresh()
+
+
+func trigger_active_skill(plant) -> bool:
+	var sim: Sim = game.sim
+	if not game.mobile and int(sim.active_skill_status(plant).get("rush_cost", 0)) > 0:
+		return sim.rush_active_skill(plant)
+	return sim.activate_skill(plant)

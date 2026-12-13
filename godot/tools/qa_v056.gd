@@ -6,6 +6,10 @@ func check(label: String,ok: bool):
 	if not ok:failures+=1;printerr("FAIL ",label)
 func same(a,b) -> bool:
 	return JSON.parse_string(JSON.stringify(a))==JSON.parse_string(JSON.stringify(b))
+func map_rules(day: Dictionary) -> Dictionary:
+	var rules := day.duplicate()
+	rules.erase("blurb")
+	return rules
 func _init():run.call_deferred()
 func run():
 	var old=JSON.parse_string(FileAccess.get_file_as_string("res://tools/fixtures/v055-balance.json"))
@@ -53,8 +57,10 @@ func run():
 	# 后续新增客种以及孤灯屿潮汐仍由地图专项覆盖。冻结客种必须逐个保留。
 	check("v0.5.5 基线恶客保持", old.zombies.keys().all(func(id):
 		return Content.ZOMBIES.has(id) and same(Content.ZOMBIES[id], old.zombies[id])))
-	check("前五周地图基表与原推荐保持", same(Content.DAYS.slice(0, old.days.size()), old.days)
-		and same(Content.LOADOUT_TIPS, old.recommendations))
+	var weeks := Content.DAYS.slice(0, old.days.size())
+	check("前五周地图配置与原推荐保持", same(weeks.map(map_rules), old.days.map(map_rules))
+		and same(Content.LOADOUT_TIPS, old.recommendations)
+		and weeks.all(func(day): return not String(day.get("blurb", "")).strip_edges().is_empty()))
 	var s=Sim.new();s.setup(Content.get_level(1),Content.PLANT_ORDER.duplicate(),"easy",560)
 	var reed=s.place_free("reed-chime",2,2);reed.timer=10
 	for offset in [60,100,140]:

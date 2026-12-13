@@ -23,13 +23,15 @@ func _ready() -> void:
 	var total_text:=Ui.vbox(3);total_text.size_flags_horizontal=Control.SIZE_EXPAND_FILL;total_row.add_child(total_text)
 	total_text.add_child(Ui.label("夜契已立 · 百鬼叩门",16,Color("#dfa88a")))
 	_summary=Ui.strong("",30,Color("#ffdbad"));total_text.add_child(_summary)
-	var note:=Ui.label("添加／减少可逐档调整。因子在开战时锁定，通关后留下朱印与挑战徽章。",16,Ui.TEXT_DIM)
+	var note:=Ui.label("用「添加」和「减少」调整等级。开战时锁定这一夜的因子，带因子通关后会留下朱印与挑战徽章。",16,Ui.TEXT_DIM)
 	box.add_child(note)
 	var scroll:=ScrollContainer.new();scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;box.add_child(scroll)
 	var list:=Ui.vbox(9);list.size_flags_horizontal=Control.SIZE_EXPAND_FILL;scroll.add_child(list)
+	var raw := Dictionary(game.settings.get("nightmare_factors", {}))
 	for factor in Rules.FACTORS:
-		if not Rules.eligible(factor,level):continue
+		if not Rules.eligible(factor, level) and int(raw.get(factor.id, 0)) <= 0:
+			continue
 		var panel:=Danger.new();panel.name="Factor_"+String(factor.id);list.add_child(panel)
 		var row:=Ui.hbox(14);panel.add_child(row)
 		var icon:=Danger.emblem(factor.id);row.add_child(icon)
@@ -46,6 +48,8 @@ func _ready() -> void:
 		minus.pressed.connect(_change.bind(factor,-1));plus.pressed.connect(_change.bind(factor,1))
 	_refresh()
 func _change(factor: Dictionary,delta: int) -> void:
+	if delta > 0 and not Rules.eligible(factor, level):
+		return
 	var raw:=Dictionary(game.settings.get("nightmare_factors",{})).duplicate()
 	var tier:=clampi(int(raw.get(factor.id,0))+delta,0,factor.points.size())
 	if tier==0:raw.erase(factor.id)
@@ -54,16 +58,27 @@ func _change(factor: Dictionary,delta: int) -> void:
 	_refresh()
 	if on_changed.is_valid():on_changed.call()
 func _refresh() -> void:
-	var raw:=Rules.sanitize(Dictionary(game.settings.get("nightmare_factors",{})),level)
-	var total:=Rules.points(raw);_total_plate.set_risk(Rules.danger_band(total),3,true)
+	var raw := Dictionary(game.settings.get("nightmare_factors", {}))
+	var total := Rules.points(Rules.sanitize(raw, level));_total_plate.set_risk(Rules.danger_band(total),3,true)
 	_summary.text="今夜因子总数  %d  ·  %s" % [total,["险途初启","凶兆渐盛","百鬼环伺","长夜绝境"][Rules.danger_band(total)]]
 	for factor in Rules.FACTORS:
 		if not _lines.has(factor.id):continue
-		var tier:=int(raw.get(factor.id,0));var widgets: Array=_lines[factor.id]
-		widgets[0].text="%s  ·  %s" % [factor.name,"未选择" if tier==0 else "等级%d · 因子%d" % [tier,factor.points[tier-1]]]
-		widgets[1].text=factor.descriptions[maxi(0,tier-1)]
-		widgets[2].disabled=tier==0;widgets[3].disabled=tier==factor.points.size()
-		widgets[4].set_risk(tier,factor.points.size());widgets[5].modulate=Danger.tone(tier,factor.points.size())
-		widgets[0].add_theme_color_override("font_color",Danger.tone(tier,factor.points.size()))
+		var tier := clampi(int(raw.get(factor.id, 0)), 0, factor.points.size())
+		var available := Rules.eligible(factor, level)
+		var widgets: Array = _lines[factor.id]
+		widgets[4].visible = available or tier > 0
+		var state := "未选择" if tier == 0 else "等级 %d · 因子 %d 分" % [tier, factor.points[tier - 1]]
+		if not available:
+			state = "本局未启用"
+		widgets[0].text = "%s  ·  %s" % [factor.name, state]
+		widgets[1].text = factor.descriptions[maxi(0, tier - 1)]
+		if not available:
+			widgets[1].text = Rules.ineligibility_reason(factor, level) + " 已保留等级 %d。\n" % tier + widgets[1].text
+		widgets[2].disabled = tier == 0
+		widgets[3].disabled = not available or tier == factor.points.size()
+		widgets[4].set_risk(tier if available else 0, factor.points.size())
+		var tone := Danger.tone(tier, factor.points.size()) if available else Ui.TEXT_DIM
+		widgets[5].modulate = tone
+		widgets[0].add_theme_color_override("font_color", tone)
 		widgets[6].text="等级%d / %d" % [tier,factor.points.size()]
 		widgets[7].set_meta("tier",tier);widgets[7].queue_redraw()

@@ -1,6 +1,7 @@
 ## Independent painted props projected onto the same coordinates as gameplay.
 extends RefCounted
 const Art = preload("res://ui/market_art.gd")
+const ShopTerrain = preload("res://scripts/endless_shop_terrain.gd")
 const LAMP_ACTORS = ["scenery-cloud-lamp", "scenery-pact-lamp", "scenery-lotus-lamp"]
 const LAMP_PAPER_OFFSETS = [Vector2(-84,-154), Vector2(-80,-152), Vector2(-50,-155)]
 const LAMP_LIGHTS := [Color("#a3d5c8"), Color("#f0a451"), Color("#e2a4a8")]
@@ -136,6 +137,7 @@ func theatre(canvas: CanvasItem,sim) -> void:
 	var active:bool=sim.chapter.event_active()
 	var warning:bool=elapsed>=0 and elapsed<6
 	var guiding: bool = (active or warning) and sim.chapter.event_mode == "guide"
+	var charter := ShopTerrain.active(sim, "theatre_charter")
 	if deck != null:
 		canvas.draw_mesh(deck_mesh(), deck, Transform2D.IDENTITY, Color(.56,.63,.62,.94))
 		_deck_ends(canvas)
@@ -153,14 +155,14 @@ func theatre(canvas: CanvasItem,sim) -> void:
 			var source:float=pair*2+(1.5 if sim.chapter.guide_up else .5)
 			var target:float=pair*2+(.5 if sim.chapter.guide_up else 1.5)
 			_guide_silk(canvas,source,target,elapsed,active)
-		elif active and sim.chapter.event_mode=="haste":
+		elif active and sim.chapter.event_mode=="haste" and not charter:
 			for k in 3:
 				var f:float=(k+.5)/3.0 if Art.reduced_motion else fposmod(sim.time*.65+k/3.0,1)
 				var path:=PackedVector2Array()
 				for i in 17:path.append(point(lerpf(THEATRE_EAST, THEATRE_WEST, f),pair*2+i/8.0))
 				canvas.draw_polyline(path,Color(.95,.66,.32,sin(f*PI)*.37),3,true)
 		var clip := "idle"
-		if active or warning:
+		if (active or warning) and (guiding or not charter):
 			clip = ("guide_up" if sim.chapter.guide_up else "guide_down") if guiding else "haste"
 		var tempo := 2.4 if active else 1.2
 		var pose := 0.0 if Art.reduced_motion else fposmod(sim.time * tempo + pair * .35, 4.0)

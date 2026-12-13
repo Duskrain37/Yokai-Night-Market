@@ -31,6 +31,7 @@ func run() -> void:
 	_check_names()
 	_check_wish()
 	_check_evolution()
+	_check_ultimate_status_details()
 	_check_repeating_attack()
 	_check_penetration()
 	_check_skill()
@@ -250,6 +251,25 @@ func _check_evolution() -> void:
 	check(sim.ultimate_status(replacement).ready, "已失去万应司命时可再次进化")
 
 
+func _check_ultimate_status_details() -> void:
+	var sim := make()
+	var ordinary := sim.place_free("shooter", 0, 2)
+	var ultimate := sim.place_free("ultimate-shooter", 1, 2)
+	for plant in [ordinary, ultimate]:
+		sim.plant_bonus_sources[plant.uid] = {"红灯笼": Vector2(0.25, 0.15)}
+		plant.penalties["test"] = {"source": "弱火", "kind": "damage", "amount": 0.2, "until": 2.0}
+		plant.shell = 340.0
+		plant.wish = 170.0
+		plant.sleep_until = 3.0
+	var regular_lines := sim.plant_effect_lines(ordinary)
+	var ultimate_lines := sim.plant_effect_lines(ultimate, true)
+	check(ultimate_lines == regular_lines and "提升 25%" in ultimate_lines[0] and "提升 15%" in ultimate_lines[0],
+		"终极草木和普通草木的外部增益、减益及护盾余量相同")
+	ultimate.skill_shots_left = 24
+	check("24" in sim.plant_effect_lines(ultimate, true)[-1] and sim.plant_effect_lines(ultimate) == regular_lines,
+		"PC 终极状态单列掌万签还剩几轮")
+
+
 func _check_repeating_attack() -> void:
 	var sim := make()
 	var p := sim.place_free("ultimate-shooter", 0, 2)
@@ -262,19 +282,38 @@ func _check_repeating_attack() -> void:
 	check(sim.shots.is_empty(), "0.7秒前不开火")
 	sim.time = 0.7
 	sim._update_ultimate_shooter(p, 0.001)
-	check(sim.shots.size() == 3 and sim.lane_target(p) == null, "跨行目标触发第一轮")
-	check(sim.shots[0].dir.is_equal_approx(Vector2.RIGHT)
-		and is_equal_approx(rad_to_deg(sim.shots[1].dir.angle()), -45.0)
-		and is_equal_approx(rad_to_deg(sim.shots[2].dir.angle()), 45.0), "第一轮正向和±45°")
+	check(sim.shots.size() == 5 and sim.lane_target(p) == null, "跨行目标触发第一轮五向弹")
+	var restored := Sim.new()
+	restored.restore(JSON.parse_string(JSON.stringify(sim.serialize())))
+	var copied := restored.main_plant_at(0, 2)
 	for step in range(71, 281):
 		sim.time = step * 0.01
 		sim._update_ultimate_shooter(p, 0.01)
-	check(p.ult_attack_count == 4 and sim.shots.size() == 3 * 48 + 3 + 36, "0.7秒周期与每16联三向弹")
-	check(is_equal_approx(rad_to_deg(sim.shots[49].dir.angle()), -22.5)
-		and is_equal_approx(rad_to_deg(sim.shots[50].dir.angle()), 22.5), "第二轮名义角为±22.5°")
-	var normal := sim.shots.slice(0, 147)
+		restored.time = sim.time
+		restored._update_ultimate_shooter(copied, 0.01)
+	var regular_count := 3 * 80 + 5
+	check(p.ult_attack_count == 4 and sim.shots.size() == regular_count + 36, "每0.7秒开始连发16轮，每轮五向")
+	var legal := true
+	for burst in 4:
+		var first_index := burst * 80
+		var directions: Array[int] = []
+		for i in range(1, 5):
+			var degrees := roundi(rad_to_deg(sim.shots[first_index + i].dir.angle()))
+			legal = legal and degrees in [-45, -30, -15, -10, 10, 15, 30, 45] and degrees not in directions
+			directions.append(degrees)
+		for salvo in (16 if burst < 3 else 1):
+			var position := first_index + salvo * 5
+			legal = legal and sim.shots[position].dir.is_equal_approx(Vector2.RIGHT)
+			for i in range(1, 5):
+				legal = legal and is_equal_approx(rad_to_deg(sim.shots[position + i].dir.angle()), float(directions[i - 1]))
+	check(legal, "每次连发使用四个不同的合法斜向与正前方")
+	var matching := restored.shots.size() == sim.shots.size()
+	for i in mini(restored.shots.size(), sim.shots.size()):
+		matching = matching and restored.shots[i].dir.is_equal_approx(sim.shots[i].dir)
+	check(matching and restored.rng.state == sim.rng.state, "连发中存档保留已抽方向和下一轮抽签状态")
+	var normal := sim.shots.slice(0, regular_count)
 	check(normal.all(func(s): return s.speed == 1040.0 and s.pierce_left == 2 and s.damage == 55.0), "常规弹速度、伤害与穿透")
-	var homing := sim.shots.slice(147)
+	var homing := sim.shots.slice(regular_count)
 	check(homing.all(func(s): return (s.kind == "homing" and s.retarget == 2 and s.hits_left == 1
 		and s.damage == 55.0 and s.pierce_left == 0)), "第4轮追魂弹伤害与改锁次数")
 	var distributed := true
@@ -290,6 +329,30 @@ func _check_repeating_attack() -> void:
 	oblique.pos = torch.pos + Vector2(8, -24)
 	sim._apply_torch_pass(oblique, torch.pos + Vector2(-8, -10))
 	check(oblique.torch_buff > 0 and oblique.pierce_left == 2 and oblique.row != torch.row, "斜弹过相邻行炭火盆，获得增伤且保留原生穿透")
+	var frequency := {}
+	for i in 4096:
+		var degrees: int = sim._pick_siming_directions()[0]
+		frequency[degrees] = int(frequency.get(degrees, 0)) + 1
+	var weighted := frequency.size() == 8
+	for index in 8:
+		var first_draw_rate := float(frequency.get(Sim.SIMING_DIRECTIONS[index], 0)) / 4096.0
+		weighted = weighted and absf(first_draw_rate - Sim.SIMING_DIRECTION_WEIGHTS[index] / 100.0) < 0.015
+	check(weighted, "首次抽取的八个斜向符合指定权重")
+
+	var older := make()
+	var legacy := older.place_free("ultimate-shooter", 0, 2)
+	legacy.burst = {"next_in": 0.025, "step_time": 0.025, "angle": deg_to_rad(22.5)}
+	legacy.ult_burst_step = 15
+	var migrated := Sim.new()
+	migrated.restore(JSON.parse_string(JSON.stringify(older.serialize())))
+	var pending := migrated.main_plant_at(0, 2)
+	migrated._update_ultimate_shooter(pending, 0.025)
+	check(pending.burst.is_empty() and migrated.shots.size() == 3
+		and is_equal_approx(rad_to_deg(migrated.shots[1].dir.angle()), -22.5)
+		and is_equal_approx(rad_to_deg(migrated.shots[2].dir.angle()), 22.5), "旧存档中开始的连发可沿旧角度正常结束")
+	migrated.spawn_zombie("ghost", 0, {"x": pending.pos.x + 500.0})
+	migrated._update_ultimate_shooter(pending, 0.7)
+	check(migrated.shots.size() == 8 and pending.burst.directions.size() == 4, "旧档读入后新一轮开始使用四个斜向")
 
 
 func _check_penetration() -> void:

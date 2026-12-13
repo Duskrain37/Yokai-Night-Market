@@ -7,7 +7,9 @@ static func run(check: Callable) -> void:
 	_entry_and_growth(check)
 	_encounters(check)
 	_terrain_and_schedule(check)
+	_empty_batch_delays(check)
 	_queue_and_records(check)
+	_best_formation(check)
 
 
 static func _cleared(id: int, difficulty := "easy", factors := {}) -> Sim:
@@ -97,8 +99,11 @@ static func _entry_and_growth(check: Callable) -> void:
 	sim.summon_next_wave()
 	sim.spawn_queue.clear()
 	sim.update_waves()
+	check.call(sim.endless_wave == 1, "清场时保留续拨的零点二秒")
+	sim.time += Sim.EMPTY_BATCH_DELAY
+	sim.update_waves()
 	check.call(sim.endless_cleared_waves == 1 and sim.endless_wave == 2 and sim.endless_record_broken,
-		"三拨放出后清场立即推进、大波完成首次报纪录")
+		"三拨放出后清场零点二秒推进，首次超过战绩时提醒")
 	var old := _restore(_cleared(1))
 	check.call(not old.endless_active and old.endless_wave == 0 and old.endless_current_waves.is_empty(),
 		"缺少无尽字段的主线快照沿用旧状态")
@@ -204,6 +209,77 @@ static func _terrain_and_schedule(check: Callable) -> void:
 	check.call(fallen.size() == 1 and timber.size() == 1, "五周无尽继续循环塌桥和旗帜拨送木")
 
 
+static func _empty_batch_delays(check: Callable) -> void:
+	var stage := Content.get_level(1)
+	var sim := Sim.new()
+	sim.setup(stage, ["shooter", "lantern"], "normal", 942)
+	var step := 1.0 / 60.0
+	sim.tick(step)
+	check.call(sim.wave_index == 0 and sim._empty_batch_due_at < 0.0,
+		"主线开局仍按关卡时刻放首拨")
+
+	sim.wave_index = 1
+	sim.time = 5.0
+	var guest := sim.spawn_zombie("ghost", 2, {"x": 850.0})
+	guest.burn_dps = 500000.0
+	guest.burn_t = 1.0
+	sim.tick(step)
+	check.call(sim.active_zombies() == 0 and is_equal_approx(sim._empty_batch_due_at, sim.time + .2),
+		"最后一位恶客在本帧被击退后开始计时")
+	for _i in range(11):
+		sim.tick(step)
+	check.call(sim.wave_index == 1, "主线清场还差一帧满零点二秒时，下一拨未出场")
+	var loaded := _restore(sim)
+	loaded.tick(step)
+	sim.tick(step)
+	check.call(loaded.wave_index == 2 and sim.wave_index == 2
+		and is_equal_approx(loaded.wave_time_offset, sim.wave_time_offset),
+		"主线清场满零点二秒放出下拨，读档保留续拨时钟")
+
+	sim = Sim.new()
+	sim.setup(stage, ["shooter"], "normal", 942)
+	sim.wave_index = 10
+	guest = sim.spawn_zombie("ghost", 2, {"x": 850.0})
+	sim.update_waves()
+	check.call(sim.wave_index == 10 and sim._empty_batch_due_at < 0.0,
+		"场上还有一位恶客时，不把未到排程的拨次提前")
+	guest.dying = true
+	guest.revive_at = sim.time + 3.0
+	sim.time += 0.4
+	sim.update_waves()
+	check.call(sim.wave_index == 10 and sim._empty_batch_due_at < 0.0,
+		"待复活的恶客仍计入场上余客")
+	guest.revive_at = -1.0
+	sim.spawn_queue.append({"t": sim.time + 3.0, "type": "ghost", "row": 2})
+	sim.update_waves()
+	check.call(sim.wave_index == 10 and sim._empty_batch_due_at < 0.0,
+		"已排队的恶客还没出场时，续拨不开始计时")
+	sim.spawn_queue.clear()
+	sim.update_waves()
+	sim.dawn_until = sim.time + 0.4
+	sim.time += 0.4
+	sim._advance_lantern_dawn(0.4)
+	sim.update_waves()
+	check.call(sim.wave_index == 10 and is_equal_approx(sim._empty_batch_due_at, sim.time + 0.2),
+		"点亮天明结束后接着走完原有续拨计时")
+	check.call(sim.summon_next_wave() and sim.wave_index == 11 and sim._empty_batch_due_at < 0.0,
+		"玩家可以唤波，提前结束清场后的等待")
+
+	sim = _cleared(1)
+	sim.enter_endless()
+	sim.summon_next_wave()
+	sim.spawn_queue.clear()
+	sim.update_waves()
+	sim.time += .19
+	sim.update_waves()
+	check.call(sim.endless_wave == 1 and sim.endless_next_batch == 1,
+		"无尽同一波内的两拨也遵守零点二秒的清场等待")
+	sim.time += .01
+	sim.update_waves()
+	check.call(sim.endless_wave == 1 and sim.endless_next_batch == 2,
+		"无尽同一波内清场计时满零点二秒后，提前排入下一拨")
+
+
 static func _queue_and_records(check: Callable) -> void:
 	var sim := _cleared(1)
 	sim.enter_endless()
@@ -251,3 +327,38 @@ static func _queue_and_records(check: Callable) -> void:
 		and int(normal.best_ultimates[0].power) == 94 and int(loaded_records.endless_summary.easy.total_boss_kills) == 12
 		and int(loaded_records.by_diff.easy.wins) == 2 and int(loaded_records.cheated[""].wins) == 5,
 		"正式无尽、作弊无尽及旧战绩可共同保存并读回")
+
+
+static func _best_formation(check: Callable) -> void:
+	var sim := _cleared(Content.level_id_for(3))
+	var water_cell := Vector2i(-1, 1)
+	for col in Geo.COLS:
+		if sim.can_place_at("lily", col, water_cell.y).ok:
+			water_cell.x = col
+			break
+	var lily := sim.place_free("lily", water_cell.x, water_cell.y)
+	var host := sim.place_free("shooter", water_cell.x, water_cell.y)
+	check.call(lily != null and host != null, "测试阵形含叠放的夜莲和草木")
+	if lily == null or host == null:
+		return
+	host.upgrades[2] = 3
+	sim.attach_shell(host)
+	var records := {}
+	var report := Records.result(sim)
+	Records.write(records, sim.level_id, sim.difficulty, report, sim)
+	var restored: Dictionary = JSON.parse_string(JSON.stringify(records))
+	var entry := Records.entry(restored, sim.level_id, sim.difficulty)
+	var formation: Dictionary = entry.best_formation
+	var plants: Array = formation.plants
+	check.call(int(formation.rows) == sim.rows and plants.size() == 2
+		and String(plants[0][2]) == "lily" and String(plants[1][2]) == "shooter"
+		and int(plants[0][0]) == water_cell.x and int(plants[1][1]) == water_cell.y
+		and int(plants[1][3]) == 2 and bool(plants[1][4]),
+		"最佳阵形保存实际格子、夜莲、第三阶路线和龟甲罩")
+	host.dead = true
+	check.call(not Records.write(restored, sim.level_id, sim.difficulty, report, sim)
+		and entry.best_formation == formation, "追平成绩不覆盖阵形")
+	report.kills += 1
+	check.call(Records.write(restored, sim.level_id, sim.difficulty, report, sim)
+		and entry.best_formation.plants.size() == 1 and entry.best_formation.plants[0][2] == "lily",
+		"刷新最佳成绩时只保存结算时存活的草木")

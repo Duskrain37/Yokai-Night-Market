@@ -99,10 +99,13 @@ func refresh() -> void:
 		_meter.queue_redraw()
 		return
 	_skill = sim.active_skill_status(plant)
-	_button.disabled = not allow_skill or not bool(_skill.get("ready", false))
+	_button.disabled = not allow_skill or (not bool(_skill.get("ready", false)) if mobile else not SkillArt.actionable(_skill))
 	var skill_name := String(_skill.get("name", Ultimates.DEFINITIONS[plant.ultimate_origin].skill_name))
 	_button.set_meta("skill_name", skill_name)
 	_button.tooltip_text = skill_name if allow_skill else skill_name + "\n当前使用右键施放"
+	var rush := SkillArt.rush_copy(_skill)
+	if not mobile and not rush.is_empty():
+		_button.tooltip_text += "\n" + rush
 	if mobile:
 		var left := float(_skill.get("left", 0))
 		_button.text = "%s\n%.1f 秒" % [skill_name, left] if left > 0 else skill_name
@@ -134,6 +137,18 @@ func _mobile_readout(power: int) -> String:
 				Ultimates.lantern_incense(power), roundi(Ultimates.lantern_damage_bonus(power) * 100),
 				roundi(Ultimates.lantern_haste_bonus(power) * 100), ["未开境", "一境", "二境", "三境"][clampi(realm, 0, 3)],
 				Ultimates.lantern_save_cost(power), Ultimates.lantern_dawn_duration(power), Ultimates.lantern_dawn_cooldown(power)]
+		"ultimate-ember":
+			return "弹匣 %d 轮 · 曜弹 %d · 火蜕 %d · 灼烧 %d/秒\n本体易伤 +%d%% · 护具易伤 +%d%% · 曜照长夜 %d（冷却 %d 秒）" % [
+				Ultimates.ember_ammo_cap(power), Ultimates.ember_hit_damage(power),
+				Ultimates.ember_molt_damage(power), Ultimates.ember_burn_dps(power),
+				roundi(Ultimates.ember_body_vuln(power) * 100), roundi(Ultimates.ember_armor_vuln(power) * 100),
+				Ultimates.ember_flare_damage(power), Ultimates.ember_cooldown(power)]
+		"ultimate-mortar":
+			return "主炮 %d · 碎弹 %d · 焦土 %d/半秒\n九霄鸣雷 %d 枚重炮（%d）· 镇世弹 %d · 冷却 %d 秒" % [
+				Ultimates.mortar_shell_damage(power), Ultimates.mortar_frag_damage(power),
+				Ultimates.mortar_zone_tick_damage(power), Ultimates.mortar_heavy_count(power),
+				Ultimates.mortar_heavy_damage(power), Ultimates.mortar_mega_damage(power),
+				Ultimates.mortar_cooldown(power)]
 		_:
 			return "单发 %d · 每4击追魂 %d 发 · 重弹 %d · 掌万签冷却 %d 秒" % [
 				Ultimates.base_damage(power), Ultimates.homing_count(power), Ultimates.heavy_damage(power), Ultimates.cooldown(power)]

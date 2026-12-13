@@ -2,6 +2,7 @@ extends RefCounted
 ## 河埠到冥判窟的地图事件。时钟走战斗时间；独立随机流不扰动现有出怪抽签。
 const Geo = preload("res://scripts/geo.gd")
 const Content = preload("res://data/content.gd")
+const ShopTerrain = preload("res://scripts/endless_shop_terrain.gd")
 const DOCK_ROWS := [1, 4]
 const CHANNEL_ROWS := [1, 3]
 const ALL_LANES := [0, 1, 2, 3, 4, 5]
@@ -105,15 +106,20 @@ func on_batch(index: int) -> void:
 		"market":
 			if sub == 0 and not boss_group(group):
 				var row: int = DOCK_ROWS[rng.randi_range(0, 1)]
-				state.boats.append({"row": row, "cargo": bool(state.next_cargo), "phase": "in", "at": s.time,
-					"until": s.time + 3.0, "haul": {}, "reward": 0})
+				var charter_reward: int = int(s.endless_shop.terrain.get("charter_reward", 0)) if ShopTerrain.active(s, "market_charter") else 0
+				var boat := {"row": row, "cargo": bool(state.next_cargo) and charter_reward == 0, "phase": "in", "at": s.time,
+					"until": s.time + 3.0, "haul": {}, "reward": 0}
+				if charter_reward > 0:
+					boat["charter_reward"] = charter_reward
+				state.boats.append(boat)
 				state.next_cargo = not bool(state.next_cargo)
 		"water":
 			var cycle: int = int(state.flow_next)
 			if index + 1 >= ceili(4.5 * cycle):
 				state.flow_next = cycle + 1
-				state.flow_at = s.time + 6.0
-				s.sfx("wave")
+				if not ShopTerrain.active(s, "water_stele"):
+					state.flow_at = s.time + 6.0
+					s.sfx("wave")
 		"island":
 			if sub == 1:
 				var wet := bool(state.wet)
@@ -163,6 +169,9 @@ func tick() -> void:
 	match map_key():
 		"market": _step_boats(s)
 		"water":
+			if state.has("stele_previous_flow") and not ShopTerrain.active(s, "water_stele"):
+				state.flow = int(state.stele_previous_flow)
+				state.erase("stele_previous_flow")
 			if float(state.flow_at) >= 0 and s.time >= float(state.flow_at):
 				state.flow_at = -1.0
 				state.flow = -1 if int(state.flow) > 0 else 1
@@ -175,6 +184,10 @@ func tick() -> void:
 				state.tide_text = "涨潮了" if state.wet else "退潮了"
 				state.tide_text_until = s.time + 3.6
 				s.sfx("splash")
+		"cavern":
+			if bool(state.get("gate_shock", false)) and s.time >= float(state.gate_until):
+				state.erase("gate_shock")
+				ShopTerrain.gate_release(s, int(state.gate_row))
 
 func _step_boats(s) -> void:
 	var active: Array = []
@@ -185,7 +198,7 @@ func _step_boats(s) -> void:
 				if s.time >= float(b.until): b.phase = "wait"; b.at = s.time; b.until = s.time + 8.0
 			"wait":
 				var occupied: bool = s.zombies.any(func(z): return z.alive() and z.row == row and z.pos.x >= Geo.BOARD_X + Geo.CELL_W * 7 and z.pos.x <= Geo.BOARD_X + Geo.BOARD_W + 15)
-				if not occupied and s.time <= float(b.until):
+				if (not occupied or b.has("charter_reward")) and s.time <= float(b.until):
 					b.phase = "dock"; b.at = s.time; b.until = s.time + 1.0
 				elif s.time >= float(b.until):
 					b["leave_from_wait"] = true
@@ -199,8 +212,10 @@ func _step_boats(s) -> void:
 							item.hauled_at = s.time
 							b.haul = {"col": item.col, "row": item.row}
 					else:
-						b.reward = s.gain_incense(300)
-						s.float_text(Vector2(Geo.BOARD_X + Geo.BOARD_W - 34, s.row_y(row) - 55), "香船卸香 · %d" % int(b.reward), Color("#f4c87d"), 19, 1.5)
+						b.reward = s.gain_incense(int(b.get("charter_reward", 300)))
+						if b.has("charter_reward"):
+							ShopTerrain.push_rightmost(s, row)
+						s.float_text(Vector2(Geo.BOARD_X + Geo.BOARD_W - 34, s.row_y(row) - 55), "香船送来 %d 香火" % int(b.reward), Color("#f4c87d"), 19, 1.5)
 					b.phase = "unload"; b.at = s.time; b.until = s.time + 1.25
 			"unload":
 				if s.time >= float(b.until):
@@ -257,7 +272,8 @@ func click(cell: Vector2i, point: Vector2 = Vector2.INF) -> bool:
 		for m in state.mats:
 			if int(m.row) != row or col != int(m.ends[1 - int(m.current)]): continue
 			if float(m.end) >= 0 or s.main_plant_at(col, row) != null or s.lily_at(col, row) != null:
-				s.deny("泊位还不能靠", s.cell_pos(col, row)); return true
+				var reason := "浮席正在移动" if float(m.end) >= 0 else "这个泊位已有草木"
+				s.deny(reason, s.cell_pos(col, row)); return true
 			var plant = s.main_plant_at(int(m.ends[int(m.current)]), row)
 			m.uid = "" if plant == null else plant.uid
 			m.to = 1 - int(m.current); m.start = s.time; m.end = s.time + 1.55
@@ -268,15 +284,24 @@ func click(cell: Vector2i, point: Vector2 = Vector2.INF) -> bool:
 			if int(b.col) != col or int(b.row) != row or b.intact: continue
 			if point != Vector2.INF and absf(point.x-Geo.screen_cell_center(col,row,s.rows).x)>45: continue
 			if int(state.wood) == 0:
-				s.deny("缺少补桥用的木材", s.cell_pos(col,row)); return true
+				s.deny("还需要 1 份木材才能补桥", s.cell_pos(col,row)); return true
 			state.wood = int(state.wood) - 1; b.intact = true; b.at = s.time
 			sync_tiles(); s.sfx("upgrade")
 			return true
 		var foot := Geo.to_screen(Vector2(Geo.BOARD_X+8.0*Geo.CELL_W+9.0,s.row_y(row)),s.rows)
 		if row < 4 and col in [7,8] and (point == Vector2.INF or (absf(point.x-foot.x)<34 and point.y<foot.y+23 and point.y>foot.y-63)):
-			if s.time < float(state.gate_ready) or (s.boss != null and s.boss.alive()):
-				s.deny("石闸尚不能落下", s.cell_pos(col, row)); return true
-			state.gate_row = row; state.gate_start = s.time; state.gate_until = s.time + 5.0; state.gate_ready = s.time + 30.0
+			if s.boss != null and s.boss.alive():
+				s.deny("恶首在场时不能放下石闸", s.cell_pos(col, row)); return true
+			if s.time < float(state.gate_ready):
+				s.deny("石闸还要等 %d 秒" % ceili(float(state.gate_ready) - s.time), s.cell_pos(col, row)); return true
+			var heavy := ShopTerrain.active(s, "cavern_heavy_gate")
+			state.gate_row = row; state.gate_start = s.time
+			state.gate_until = s.time + (10.0 if heavy else 5.0)
+			state.gate_ready = s.time + (15.0 if heavy else 30.0)
+			if heavy:
+				state["gate_shock"] = true
+			else:
+				state.erase("gate_shock")
 			s.sfx("armor_break")
 			return true
 	return false
@@ -290,7 +315,7 @@ func bridge_wood(z) -> void:
 	else:
 		state.timber_dropped.append(z.wave_no)
 	state.wood = int(state.wood) + 1
-	s.float_text(z.pos + Vector2(0, -35), "拾到补桥木材", Color("#ddbf90"), 19, 1.6)
+	s.float_text(z.pos + Vector2(0, -35), "获得 1 份补桥木材", Color("#ddbf90"), 19, 1.6)
 
 const TIDE_TURN_TIME := 2.1
 
@@ -328,6 +353,8 @@ func speed(z) -> float:
 		var next := floori((z.pos.x - Geo.BOARD_X) / Geo.CELL_W) - 1
 		if next >= 0 and next < 9 and s.tiles[z.row][next].kind == "blocked": return 1.35
 	if map_key() == "water" and z.row in CHANNEL_ROWS and z.water_entered and not owner.get_ref()._guest_airborne(z):
+		if ShopTerrain.active(owner.get_ref(), "water_stele"):
+			return 0.75
 		return 1.2 if int(state.flow) * (1 if z.row == 1 else -1) > 0 else (.7 if int(state.flow) != 0 else 1.0)
 	return 1.0
 

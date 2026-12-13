@@ -264,7 +264,7 @@
     },
     {
       "id": "magistrate-bound",
-      "name": "玄冥判官（限制）",
+      "name": "玄冥判官（锁印）",
       "stage": "5-5 · 第四大波",
       "max_hp": 17800,
       "small_first_s": 10,
@@ -305,7 +305,7 @@
     },
     {
       "id": "magistrate-full",
-      "name": "玄冥判官（完整）",
+      "name": "玄冥判官（开印）",
       "stage": "5-5 · 第八大波",
       "max_hp": 33000,
       "small_first_s": 7,

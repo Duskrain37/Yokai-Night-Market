@@ -77,7 +77,7 @@ func select_page(value: int) -> void:
 			var lines := Ui.vbox(7)
 			panel.add_child(lines)
 			lines.add_child(Ui.strong(String(item[0]),34 if game.mobile else 22,Ui.GOLD))
-			var body := Ui.label(String(item[1]),32 if game.mobile else 20,Ui.TEXT)
+			var body := Ui.label(String(item[1]), 32, Ui.TEXT) if game.mobile else Ui.explanation(String(item[1]))
 			body.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 			lines.add_child(body)
 

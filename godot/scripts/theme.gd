@@ -187,9 +187,29 @@ static func paper_style(alpha: float = 0.94, border: Color = GOLD_DIM,
 
 static var text_scale := 1.0
 static var mobile_font_factor := 1.0
+const NOTICE_PLATE := Color(0.037, 0.061, 0.071, 0.88)
 
 static func font_size(base: int) -> int:
 	return roundi(base * text_scale * mobile_font_factor)
+
+
+static func explanation_size(node: Control, size: int) -> int:
+	var viewport := node.get_viewport()
+	if viewport == null:
+		return size
+	var scale_y := viewport.get_stretch_transform().get_scale().y
+	return maxi(size, ceili(18.0 / maxf(0.1, scale_y)))
+
+
+class Explanation extends Label:
+	var base_size: int
+
+	func _ready() -> void:
+		get_viewport().size_changed.connect(refresh_size)
+		refresh_size()
+
+	func refresh_size() -> void:
+		add_theme_font_size_override("font_size", Ui.explanation_size(self, Ui.font_size(base_size)))
 
 
 static func scale_font(node: Control, property: String, base: int) -> void:
@@ -198,7 +218,9 @@ static func scale_font(node: Control, property: String, base: int) -> void:
 
 
 static func refresh_text_sizes(root: Node) -> void:
-	if root is Control:
+	if root is Explanation:
+		root.refresh_size()
+	elif root is Control:
 		for property in ["font_size", "normal_font_size", "bold_font_size"]:
 			var tag: String = "unscaled_" + property
 			if root.has_meta(tag):
@@ -311,6 +333,16 @@ static func label(text: String, size: int = 20, color: Color = TEXT) -> Label:
 	node.text = text
 	node.add_theme_font_override("font", body_font())
 	scale_font(node, "font_size", size)
+	node.add_theme_color_override("font_color", color)
+	return node
+
+
+static func explanation(text: String, size: int = 20, color: Color = TEXT) -> Label:
+	var node := Explanation.new()
+	node.text = text
+	node.base_size = size
+	node.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	node.add_theme_font_override("font", body_font())
 	node.add_theme_color_override("font_color", color)
 	return node
 

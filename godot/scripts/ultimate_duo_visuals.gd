@@ -5,18 +5,42 @@ const Art = preload("res://ui/market_art.gd")
 const Seals = preload("res://scripts/siming_visuals.gd")
 const Paint = preload("res://scripts/battle_projectile_view.gd")
 const Regions = preload("res://scripts/plant_regions.gd")
+const Rites = preload("res://scripts/ultimate_rites_view.gd")
 const FOX_RED := Color("#eb4b36")
 const FOX_PINK := Color("#ff86b6")
+const FOX_PC_ROSE := Color("#ec727c")
+const FOX_PC_JADE := Color("#abd9b2")
 const HONEY := Color("#f9b54d")
 const PALE := Color("#fff1bf")
 const FOX_BODY_SCALE := .64
+const FOX_PC_BODY_SCALE := .57
+const FOX_PC_HIP := Vector2(-.270, -.235)
+const FOX_PC_ACTOR := "ultimate-cat-stand"
 const TAIL_PATH := "res://assets/sprites/animation/ultimate-cat-tail.webp"
+const PC_TAIL_PATH := "res://assets/sprites/animation/ultimate-cat-tail-pc.webp"
+const PC_TAIL_CELL := Vector2(88.0, 196.0)
+const PC_TAIL_PIVOT := .948
+const SPIRIT_PATH := "res://assets/sprites/animation/ultimate-cat-spirit-pc.webp"
+const SPIRIT_CELL := Vector2(200.0, 88.0)
 const MARK_ATLAS_PATH := "res://assets/sprites/animation/fox-mark-atlas.webp"
 const MARK_SIZE := Vector2(32.0, 32.0)
 const MARK_CELL := Vector2(128.0, 128.0)
 const THREAD_BEND := [0.0, 8.0, 13.8564, 16.0, 13.8564, 8.0, 0.0]
 static var _tail: Texture2D
+static var _pc_tail: Texture2D
+static var _spirit: Texture2D
 static var _mark_atlas: Texture2D
+
+
+static func warm_pc() -> void:
+	if _pc_tail == null:
+		_pc_tail = load(PC_TAIL_PATH)
+	if _spirit == null:
+		_spirit = load(SPIRIT_PATH)
+
+
+static func body_scale(desktop: bool) -> float:
+	return FOX_PC_BODY_SCALE if desktop else FOX_BODY_SCALE
 
 
 static func pose(plant: Sim.Plant, clock: float) -> Dictionary:
@@ -34,16 +58,18 @@ static func pose(plant: Sim.Plant, clock: float) -> Dictionary:
 	return {"clip": "idle", "frame": clock * (2.4 if fox else 1.74) + plant.phase}
 
 
-static func ground(canvas: CanvasItem, foot: Vector2, height: float, fox: bool, tier: int, clock: float) -> void:
+static func ground(canvas: CanvasItem, foot: Vector2, height: float, fox: bool, tier: int, clock: float,
+		desktop := false) -> void:
 	var turn: float = 0.0 if Art.reduced_motion else clock * .41
 	if fox:
 		var radius := height * .60
 		canvas.draw_set_transform(foot, 0.0, Vector2(1.0, .28))
 		for i in 3:
 			var angle := turn + float(i) * TAU / 3.0
-			canvas.draw_arc(Vector2.ZERO, radius, angle, angle + 1.78, 18, Color(FOX_RED, .43), 2.4, true)
+			canvas.draw_arc(Vector2.ZERO, radius, angle, angle + 1.78, 18,
+				Color(FOX_PC_ROSE if desktop else FOX_RED, .43), 2.4, true)
 			var node := Vector2.from_angle(angle) * radius
-			Seals.diamond(canvas, node, 2.2, Color(HONEY, .58))
+			Seals.diamond(canvas, node, 2.2, Color(FOX_PC_JADE if desktop else HONEY, .70 if desktop else .58))
 		canvas.draw_set_transform(Vector2.ZERO)
 	else:
 		_octagon(canvas, foot, height * .55, .28 + tier * .13, 0.0)
@@ -51,7 +77,25 @@ static func ground(canvas: CanvasItem, foot: Vector2, height: float, fox: bool, 
 
 
 static func attached_tails(canvas: CanvasItem, plant: Sim.Plant, foot: Vector2,
-		height: float, rows: int, clock: float, tint: Color, lifted := false) -> void:
+		height: float, rows: int, clock: float, tint: Color, desktop: bool, lifted := false) -> void:
+	if desktop:
+		var count := plant.fox_spirits.size()
+		if count == 0 or _pc_tail == null:
+			return
+		var frame := floori(clock * 15.0 + plant.phase * 2.0)
+		for i in count:
+			var slot := float(i) / maxf(1.0, count - 1)
+			var length := height * (.62 + .44 * sin(slot * PI) + .04 * (i % 2))
+			var width := length * lerpf(.42, .32, float(count - 5) / 4.0)
+			var root := foot + (FOX_PC_HIP + Vector2(slot * .060, 0)) * height
+			var angle := fan_angle(i, count, clock, plant.phase, true)
+			var tick := 0 if Art.reduced_motion else posmod(frame + i * 5, 32)
+			var region := Rect2(Vector2(tick % 8, tick / 8) * PC_TAIL_CELL, PC_TAIL_CELL)
+			canvas.draw_set_transform(root, angle)
+			canvas.draw_texture_rect_region(_pc_tail, Rect2(-width * .50, -length * PC_TAIL_PIVOT, width, length),
+				region, tint * (Color("#ffded2") if i % 2 == 0 else Color.WHITE))
+		canvas.draw_set_transform(Vector2.ZERO)
+		return
 	for spirit: Dictionary in plant.fox_spirits:
 		var flight := 0.0 if lifted else _tail_flight(plant, spirit)
 		if flight >= .43:
@@ -59,22 +103,50 @@ static func attached_tails(canvas: CanvasItem, plant: Sim.Plant, foot: Vector2,
 		_draw_tail(canvas, plant, spirit, foot, height, rows, clock, flight, tint)
 
 
-static func spirits(canvas: CanvasItem, sim: Sim) -> void:
+static func spirits(canvas: CanvasItem, sim: Sim, desktop: bool) -> void:
 	for plant in sim.plants:
 		if plant.dead or plant.type != "ultimate-cat":
 			continue
-		var foot := Regions.foot(plant, sim.rows)
 		var height := Regions.height(plant, sim.rows)
+		var foot := Vector2.ZERO if desktop else Regions.foot(plant, sim.rows)
 		for spirit: Dictionary in plant.fox_spirits:
 			var flight := _tail_flight(plant, spirit)
-			if flight >= .43:
+			if desktop:
+				_draw_spirit(canvas, spirit, height, sim.rows, sim.time, flight)
+			elif flight >= .43:
 				_draw_tail(canvas, plant, spirit, foot, height, sim.rows, sim.time, flight, Color.WHITE)
 
 
-static func fan_angle(index: int, count: int, clock: float, phase: float) -> float:
+static func fan_angle(index: int, count: int, clock: float, phase: float, standing := false) -> float:
 	var slot := float(index) / maxf(1.0, count - 1)
 	var sway := 0.0 if Art.reduced_motion else sin(clock * 2.7 + phase + index * .61) * .065
+	if standing:
+		return lerpf(-1.83, 1.39, slot) + sway * .82
 	return lerpf(-1.59, .82, slot) + sway
+
+
+static func _draw_spirit(canvas: CanvasItem, spirit: Dictionary, height: float, rows: int,
+		clock: float, flight: float) -> void:
+	if _spirit == null:
+		return
+	var attacking := not String(spirit.target_uid).is_empty()
+	var visibility := maxf(flight, .52 if attacking and bool(spirit.orbit) else .0)
+	if visibility <= .01:
+		return
+	var point: Vector2 = spirit.pos
+	var trail: Array = spirit.trail
+	var prior: Vector2 = trail[0] if not trail.is_empty() else point - Vector2.RIGHT
+	var at := _air_point(point, rows)
+	var forward := at - _air_point(prior, rows)
+	var flip := -1.0 if forward.x < 0.0 else 1.0
+	var turn := clampf((forward * flip).angle(), -.65, .65)
+	var tick := 0 if Art.reduced_motion else posmod(floori(clock * 28.0) + int(spirit.id) * 5, 32)
+	var region := Rect2(Vector2(tick % 8, tick / 8) * SPIRIT_CELL, SPIRIT_CELL)
+	var size := Vector2(1.0, .44) * height * lerpf(.47, .73, visibility)
+	canvas.draw_set_transform(at, turn, Vector2(flip, 1.0))
+	canvas.draw_texture_rect_region(_spirit, Rect2(Vector2(-.66, -.50) * size, size), region,
+		Color(1.0, .97, .94, minf(.97, visibility * 1.67)))
+	canvas.draw_set_transform(Vector2.ZERO)
 
 
 static func _tail_flight(plant: Sim.Plant, spirit: Dictionary) -> float:
@@ -115,7 +187,7 @@ static func _draw_tail(canvas: CanvasItem, plant: Sim.Plant, spirit: Dictionary,
 	canvas.draw_set_transform(Vector2.ZERO)
 
 
-static func links(canvas: CanvasItem, sim: Sim) -> void:
+static func links(canvas: CanvasItem, sim: Sim, desktop := false) -> void:
 	if sim.fox_link_pulses.is_empty():
 		return
 	var points := PackedVector2Array()
@@ -142,6 +214,17 @@ static func links(canvas: CanvasItem, sim: Sim) -> void:
 			core.append(inner)
 			previous = at
 		var spark := a.lerp(b, progress) - Vector2(0.0, sin(progress * PI) * 16.0)
+		if desktop:
+			var axis := (b - a).normalized()
+			var wing := axis.orthogonal()
+			for side in [-1.0, 1.0]:
+				var tip := spark + wing * float(side) * 7.0
+				sparks.append(spark - axis * 14.0)
+				sparks.append(tip)
+				sparks.append(tip)
+				sparks.append(spark + axis * 5.5)
+				sparks_ink.append(Color(FOX_PINK, fade * .88))
+				sparks_ink.append(Color(PALE, fade))
 		sparks.append(spark - Vector2(0.0, 4.5))
 		sparks.append(spark + Vector2(0.0, 4.5))
 		sparks_ink.append(Color(PALE, fade))
@@ -189,7 +272,7 @@ static func mark_center(guest: Sim.Zombie, at: Vector2, clock: float) -> Vector2
 	return at + Vector2(-4.0, bob)
 
 
-static func magic(canvas: CanvasItem, event: Dictionary, rows: int, age: float) -> void:
+static func magic(canvas: CanvasItem, event: Dictionary, rows: int, age: float, desktop: bool) -> void:
 	var effect := String(event.effect)
 	var flat := Vector2(event.x, event.y)
 	var foot := Geo.to_screen(flat + Vector2(0, Geo.cell_h(rows) * .30), rows)
@@ -221,6 +304,8 @@ static func magic(canvas: CanvasItem, event: Dictionary, rows: int, age: float) 
 			var radius := 17.0 + age * 20.0
 			canvas.draw_arc(air, radius, angle, angle + 1.8, 22, Color(FOX_RED, fade * .66), 6.0, true)
 			canvas.draw_arc(air, radius, angle + .12, angle + 1.72, 22, Color(PALE, fade), 2.7, true)
+			if desktop:
+				Rites.fox_slash(canvas, air, age, fade)
 		"fox-detonation":
 			var seed := int(flat.x + flat.y) % 7
 			var fork := PackedVector2Array([air - Vector2(7, 112), air - Vector2(-19, 84),
@@ -229,6 +314,8 @@ static func magic(canvas: CanvasItem, event: Dictionary, rows: int, age: float) 
 			canvas.draw_polyline(fork, Color(HONEY, fade), 5.0, true)
 			canvas.draw_polyline(fork, Color(PALE, fade * .94), 1.6, true)
 			_octagon(canvas, foot, 22.0 + age * (50.0 + seed), fade * .76, 0.0)
+			if desktop:
+				Rites.fox_detonation(canvas, foot, air, age, fade)
 		"lantern-arrival":
 			var span := 82.0 if calm else lerpf(22.0, 152.0, smoothstep(.0, .81, age))
 			Seals.column(canvas, foot, 28.0 + 12.0 * fade, minf(315.0, foot.y - 44.0), fade * .74)

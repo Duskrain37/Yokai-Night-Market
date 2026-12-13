@@ -10,22 +10,25 @@ const SOURCE := {
 	"star": 6, "needle": 7, "firework": 8, "dragon": 9, "sky-kite": 12, "wish-till": 13,
 	"vow-toad": 14, "ember-cicada": 15, "year-banyan": 16, "sky-mortar": 17,
 	"blank-orchid": 20, "soul-casket": 21, "ultimate-shooter": 22,
+	"ultimate-ember": 32, "ultimate-mortar": 33,
 }
 const LOOK := {
 	"dragon_1": 9, "dragon_2": 10, "dragon_3": 11, "kite": 12, "coin": 13, "vow-coin": 14,
 	"ember": 15, "banyan-seed": 16, "mortar-shell": 17, "mortar-soul": 17,
 	"mortar-heavy": 18, "mortar-fragment": 19, "orchid": 20, "range-echo": 21,
 	"siming-homing": 23, "siming-heavy": 24, "reed": 25, "frost-sign": 26, "sign-rain": 27,
+	"ember-ult": 32, "mortar-ult": 33, "mortar-ult-heavy": 34, "mortar-ult-mega": 35, "mortar-ult-frag": 36,
 }
 const WIDTHS := [36, 37, 31, 34, 38, 35, 34, 39, 40, 40, 43, 45, 38, 31, 34,
-	36, 33, 48, 62, 27, 34, 41, 43, 50, 62, 35, 39, 37]
+	36, 33, 48, 62, 27, 34, 41, 43, 50, 62, 35, 39, 37, 64, 64, 64, 64,
+	46, 56, 68, 84, 34]
 const SEAL := 28
 const MUZZLE := 29
 const BURST := 30
 const INCENSE := 31
 const STEERED_KINDS := ["drift", "homing", "star", "area_echo"]
 const LOBBED_KINDS := ["lob", "mortar"]
-const TUMBLING_MODELS := [1, 13, 14, 15, 16, 19]
+const TUMBLING_MODELS := [1, 13, 14, 15, 16, 19, 36]
 
 
 class Batch extends MultiMeshInstance2D:

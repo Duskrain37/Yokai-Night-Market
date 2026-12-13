@@ -2,6 +2,7 @@
 extends RefCounted
 const Ledger = preload("res://scripts/combat_numbers.gd")
 const Art = preload("res://ui/market_art.gd")
+const UltimateRites = preload("res://scripts/ultimate_rites_view.gd")
 const LOCAL_SLOTS := [Vector2.ZERO, Vector2(0, 1), Vector2(-1, 0), Vector2(1, 0),
 	Vector2(0, -1), Vector2(-1, 1), Vector2(1, 1), Vector2(-1, -1), Vector2(1, -1)]
 const NUMBER_SIZES := {"small": 17, "medium": 23, "large": 30}
@@ -66,10 +67,10 @@ func _text_width(font: Font, value: String, size: int) -> float:
 	return _measures[key]
 
 
-func draw(canvas: CanvasItem, sim) -> void:
+func draw(canvas: CanvasItem, sim, desktop: bool) -> void:
 	if sim == null:
 		return
-	_draw_lantern_magic(canvas, sim)
+	_draw_lantern_magic(canvas, sim, desktop)
 	if sim.vital_numbers.mode == "off" or (sim.vital_numbers.entries.is_empty() and sim.vital_numbers.finishes.is_empty()):
 		return
 	var font := Ui.medium_font()
@@ -126,7 +127,7 @@ func _draw_number(canvas: CanvasItem, font: Font, at: Vector2, value: String, si
 	canvas.draw_string(font, at, value, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
 
 
-func _draw_lantern_magic(canvas: CanvasItem, sim) -> void:
+func _draw_lantern_magic(canvas: CanvasItem, sim, desktop: bool) -> void:
 	var gold := Color("#ffc969")
 	var white_gold := Color("#fff2bc")
 	for plant in sim.plants:
@@ -149,6 +150,8 @@ func _draw_lantern_magic(canvas: CanvasItem, sim) -> void:
 			var angle := TAU * float(i) / 24.0
 			rim.append(foot + Vector2(cos(angle) * radius, sin(angle) * radius * 0.22))
 		canvas.draw_polyline(rim, Color(gold, opacity * 0.65), 1.8, true)
+		if desktop:
+			UltimateRites.lantern_guard(canvas, foot, radius, opacity)
 	for effect in sim.particles:
 		var name := String(effect.get("effect", ""))
 		if name not in ["lantern-save", "lantern-dawn"]:
@@ -166,6 +169,8 @@ func _draw_lantern_magic(canvas: CanvasItem, sim) -> void:
 			canvas.draw_polyline(line, Color(gold, fade * 0.32), 7.0, true)
 			canvas.draw_polyline(line, Color(white_gold, fade), 2.0, true)
 		elif name == "lantern-dawn":
+			if desktop:
+				UltimateRites.lantern_dawn(canvas, at, age)
 			var radius := lerpf(35.0, 190.0, smoothstep(0.0, 1.0, age)) if not Art.reduced_motion else 110.0
 			for i in 2:
 				var wave := PackedVector2Array()

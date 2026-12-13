@@ -4,12 +4,15 @@
 ## 的文字交叠正是这么来的）；卡组上限十二张，超出时给出明确提示。
 extends Control
 const Art = preload("res://ui/market_art.gd")
+const Nightmare = preload("res://data/nightmare.gd")
 
 var game = null
 var _picked: Array = []
 var _roster_nodes: Array = []
 var _slot_nodes: Array = []
 var _warning: Label = null
+var _inactive_factors: Label = null
+var _recommendation: Label = null
 var _count_label: Label = null
 var _fix_row: HBoxContainer = null
 var _producer_warning: ConfirmationDialog = null
@@ -69,7 +72,7 @@ func _reveal_after_cinema() -> void:
 
 func _capacity() -> int:
 	if String(game.settings.difficulty)!="nightmare" or bool(game.prep.get("training",false)):return Sim.MAX_LOADOUT
-	return preload("res://data/nightmare.gd").loadout_limit(Dictionary(game.settings.get("nightmare_factors",{})))
+	return Nightmare.loadout_limit(Dictionary(game.settings.get("nightmare_factors", {})))
 
 func _level() -> Dictionary:
 	return game.prep.get("level", Content.get_level(1))
@@ -199,10 +202,20 @@ func _category(type: String) -> String:
 	return "输出"
 
 func _allowed(type: String) -> bool:
-	return bool(game.prep.get("training",false)) or String(game.settings.difficulty)!="nightmare" or preload("res://data/nightmare.gd").allows_plant(type,Dictionary(game.settings.get("nightmare_factors",{})))
+	return bool(game.prep.get("training", false)) or String(game.settings.difficulty) != "nightmare" \
+		or Nightmare.allows_plant(type, Dictionary(game.settings.get("nightmare_factors", {})))
+
+func _restriction(type: String) -> String:
+	return "" if _allowed(type) else "「灰契封炉」禁止携带灰烬草木。"
 
 func _forbidden() -> Array:
 	return _picked.filter(func(type):return not _allowed(type))
+
+func _forbidden_warning(cards: Array) -> String:
+	var names := PackedStringArray()
+	for type in cards:
+		names.append(String(Content.PLANTS[type].name))
+	return "「灰契封炉」禁止携带灰烬类草木。请取下%s，再开战。" % "、".join(names)
 
 func _apply_filter() -> void:
 	for key in _filter_buttons: Ui.set_button_active(_filter_buttons[key], key == _filter)
@@ -254,6 +267,13 @@ func _slots() -> void:
 	_warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_warning.custom_minimum_size = Vector2(0, 40)
 	details.add_child(_warning)
+	_inactive_factors = Ui.label("", 15, Ui.WARN)
+	_inactive_factors.name = "InactiveNightmareFactors"
+	_inactive_factors.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	details.add_child(_inactive_factors)
+	_recommendation = Ui.explanation("", 17, Ui.JADE_LIGHT)
+	_recommendation.name = "Recommendation"
+	details.add_child(_recommendation)
 	# 水路忘带夜莲时的补救：一行按钮，只在真的缺的时候露出来
 	_fix_row = Ui.hbox(8)
 	details.add_child(_fix_row)
@@ -263,8 +283,9 @@ func _slots() -> void:
 	_fix_row.add_child(fix)
 	details.add_child(Ui.hline(Ui.GOLD_DIM, 1.0))
 	# 开战前把这张图的脾气说清楚：三句话，先看见什么、该怎么应对、最容易忘的一点。
-	var tips: Array = Content.week_tips(int(_level().get("day", 1)))
-	details.add_child(Ui.strong("本周特色", 17, Ui.GOLD))
+	var special := bool(_level().get("special", false))
+	var tips: Array = Content.week_tips(1 if special else int(_level().get("day", 1)))
+	details.add_child(Ui.strong("地图特色", 17, Ui.GOLD))
 	for tip in tips:
 		var tip_line = Ui.label("· " + String(tip), 15, Ui.TEXT)
 		tip_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -317,13 +338,14 @@ func _slots() -> void:
 	almanac.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	almanac.pressed.connect(func(): game.open_almanac("plant", 0))
 	actions.add_child(almanac)
+	_prep_tools(box)
 	if String(game.settings.difficulty)=="nightmare" and not bool(game.prep.get("training",false)):
 		var factors:=Ui.button("",18,0,52,true)
 		factors.name="NightmareFactors"
 		factors.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		var update:=func():
-			var rules=preload("res://data/nightmare.gd")
-			factors.text="噩梦因子 · %d  ›" % rules.points(rules.sanitize(Dictionary(game.settings.get("nightmare_factors",{})),_level()))
+			var raw := Dictionary(game.settings.get("nightmare_factors", {}))
+			factors.text="噩梦因子 · %d 分  ›" % Nightmare.points(Nightmare.sanitize(raw, _level()))
 		update.call()
 		factors.pressed.connect(func():
 			var dialog=load("res://ui/nightmare_panel.gd").new()
@@ -339,20 +361,82 @@ func _slots() -> void:
 	_refresh()
 
 
-func _auto_pick() -> void:
-	# 推荐顺序随地图：水路自带夜莲，河埠口多带抛物线与跨行
-	var tips: Array = Content.night_loadout_tips(_level())
-	_picked.clear()
-	for type in tips:
-		if Content.PLANTS.has(type) and _picked.size() < _capacity():
-			_picked.append(type)
-	for type in Content.PLANT_ORDER:
-		if _picked.size() >= _capacity():
-			break
-		if not _picked.has(type):
-			_picked.append(type)
+func _prep_tools(box: VBoxContainer) -> void:
+	var tools_row := Ui.hbox(10)
+	box.add_child(tools_row)
+	var guide_button := Ui.button("地图规则", 16, 0, 38)
+	guide_button.name = "MapRules"
+	guide_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	guide_button.pressed.connect(_show_map_rules)
+	tools_row.add_child(guide_button)
+	var template_button := Ui.button("卡组模板", 16, 0, 38)
+	template_button.name = "LoadoutTemplates"
+	template_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	template_button.pressed.connect(_show_templates)
+	tools_row.add_child(template_button)
+
+
+func _show_map_rules() -> void:
+	var guide = preload("res://ui/chapter_guide.gd").new()
+	guide.game = game
+	guide.week = int(_level().get("day", 1))
+	guide.special = bool(_level().get("special", false))
+	guide.preview = true
+	add_child(guide)
+
+
+func _show_templates() -> void:
+	var dialog = preload("res://ui/loadout_templates_panel.gd").new()
+	dialog.game = game
+	dialog.cards = _picked.duplicate()
+	dialog.applied.connect(_apply_template)
+	add_child(dialog)
+	dialog.popup_centered(dialog.min_size)
+
+
+func _apply_template(cards: Array) -> void:
+	_picked = cards.duplicate()
 	_refresh()
 	game.play_sfx("click")
+
+
+func _auto_pick() -> void:
+	_picked = _recommended_cards()
+	_refresh()
+	game.play_sfx("click")
+
+
+func _recommended_cards() -> Array:
+	var tips: Array = Content.night_loadout_tips(_level())
+	if String(_level().get("map", "")) == "island" and not tips.has("lily"):
+		tips.push_front("lily")
+	var chosen: Array = []
+	for type in tips + Content.PLANT_ORDER:
+		if chosen.size() >= _capacity():
+			break
+		if Content.PLANTS.has(type) and _allowed(type) and not chosen.has(type):
+			chosen.append(type)
+	return chosen
+
+
+func _recommendation_copy() -> String:
+	var level := _level()
+	var map := String(level.get("map", ""))
+	var guests := Content.plants_in_level(level)
+	var chosen := _recommended_cards()
+	var reasons := PackedStringArray()
+	if chosen.has("lily") and (map == "island" or not level.get("water_rows", []).is_empty()):
+		reasons.append("涨潮会淹到一部分草木，夜莲能保护它们。" if map == "island" else "这夜有水路，夜莲能给草木垫出落脚处。")
+	if chosen.has("lobber") and guests.has("shieldguard"):
+		reasons.append("持牌鬼会举盾挡住竹签，汤圆仔能从盾牌上方打中它。")
+	if reasons.size() < 2 and chosen.has("cat"):
+		if map == "theatre":
+			reasons.append("戏班会把恶客引到相邻一行，狐尾灯的火灵能转弯追过去。")
+		elif map == "ghostmarket":
+			reasons.append("市灯可能把来客引到不同的两行，狐尾灯能支援相邻的行。")
+	if reasons.is_empty() and chosen.has("lantern") and chosen.has("wall"):
+		reasons.append("红灯笼先为你攒香火，石磨把恶客拦在离后排草木较远的地方。")
+	return " ".join(reasons)
 
 
 ## 水路没带夜莲：把它换进来，满了就顶掉这张地图最不该带的那张
@@ -390,7 +474,7 @@ func toggle_plant(type: String) -> void:
 	if _picked.has(type):
 		_picked.erase(type)
 	elif not _allowed(type):
-		_warning.text="灰契封炉：先取消该因子，才能携带灰烬类草木。"
+		_warning.text = _restriction(type) + "取消这项因子后，就可以选这张牌。"
 		game.play_sfx("deny");return
 	elif _picked.size() >= _capacity():
 		_warning.text = "卡组已满%d张，先取下一张再选。" % _capacity()
@@ -407,15 +491,28 @@ func _refresh() -> void:
 	game.prep["selected"] = _picked.duplicate()
 	for card in _roster_nodes:
 		card.chosen = _picked.has(card.plant_id)
+		card.set_restriction(_restriction(card.plant_id))
 		card.queue_redraw()
 	for slot in _slot_nodes:
 		slot.visible=slot.index<_capacity() or slot.index<_picked.size()
 		slot.set_plant(String(_picked[slot.index]) if slot.index < _picked.size() else "")
 	if _count_label != null:
 		_count_label.text = "%d / %d" % [_picked.size(),_capacity()]
+	if _inactive_factors != null:
+		_inactive_factors.text = "" if bool(game.prep.get("training", false)) else Nightmare.inactive_copy(
+			Dictionary(game.settings.get("nightmare_factors", {})), _level(), String(game.settings.difficulty))
+		_inactive_factors.visible = not _inactive_factors.text.is_empty()
+	if _recommendation != null:
+		_recommendation.text = _recommendation_copy()
+		_recommendation.visible = not _recommendation.text.is_empty()
 	if _warning != null:
-		if not _forbidden().is_empty():
-			_warning.text="灰契封炉：已选有灰烬类草木，请先取下。"
+		var forbidden := _forbidden()
+		if not forbidden.is_empty():
+			_warning.text = _forbidden_warning(forbidden)
+			if _picked.size() > _capacity():
+				_warning.text += "\n当前卡组有 %d 张牌，行囊缄缚最多允许带 %d 张。" % [_picked.size(), _capacity()]
+		elif _picked.size() > _capacity():
+			_warning.text = "当前卡组有 %d 张牌，行囊缄缚最多允许带 %d 张。请取下多余草木。" % [_picked.size(), _capacity()]
 		elif _picked.is_empty():
 			_warning.text = "空手上阵会被恶客直接推平；至少带一株能产香火的草木。"
 		elif not _has_producer():
@@ -423,8 +520,6 @@ func _refresh() -> void:
 		elif _needs_lily():
 			_warning.text = ("夜莲能保护涨潮时泡水的草木。" if String(_level().get("map", "")) == "island" else "水面要先放夜莲。") \
 				+ "\n当前卡组没有夜莲，可用下方按钮换入。"
-		elif _picked.size() > _capacity():
-			_warning.text = "当前因子限带%d张，请取下多余草木。" % _capacity()
 		else:
 			_warning.text = ""
 		if _level().get("water_rows", []).is_empty():
@@ -458,8 +553,9 @@ func _has_producer() -> bool:
 
 
 func _start() -> void:
-	if not _forbidden().is_empty():
-		_warning.text="灰契封炉：请先取下已选中的灰烬类草木。"
+	var forbidden := _forbidden()
+	if not forbidden.is_empty():
+		_warning.text = _forbidden_warning(forbidden)
 		game.play_sfx("deny");return
 	if _picked.size()>_capacity():
 		_warning.text="行囊装不下了，请先取下多余草木。"
@@ -502,6 +598,7 @@ class PlantPickCard extends Control:
 	var plant_id = ""
 	var screen = null
 	var chosen = false
+	var restriction := ""
 	var hovered = false
 	var icon: Texture2D
 	var lift = 0.0:
@@ -520,6 +617,12 @@ class PlantPickCard extends Control:
 		mouse_exited.connect(func(): _hover(false))
 		focus_entered.connect(queue_redraw)
 		focus_exited.connect(queue_redraw)
+
+	func set_restriction(reason: String) -> void:
+		restriction = reason
+		var unavailable := not reason.is_empty()
+		tooltip_text = reason + ("点这张牌可以取下。" if chosen else "") if unavailable else Almanac.plant_pitch(plant_id)
+		mouse_default_cursor_shape = Control.CURSOR_FORBIDDEN if unavailable and not chosen else Control.CURSOR_POINTING_HAND
 
 	func _hover(value: bool) -> void:
 		hovered = value
@@ -560,6 +663,11 @@ class PlantPickCard extends Control:
 		var cooldown = "%d 秒" % int(def.cooldown)
 		var width = Ui.body_font().get_string_size(cooldown, HORIZONTAL_ALIGNMENT_LEFT, -1, Ui.font_size(12)).x
 		draw_string(Ui.body_font(), Vector2(size.x - 12 - width, size.y - 8), cooldown, HORIZONTAL_ALIGNMENT_LEFT, -1, Ui.font_size(12), Ui.TEXT_DIM)
+		if not restriction.is_empty():
+			draw_rect(rect.grow(-4), Color(0.20, 0.22, 0.23, 0.68))
+			var notice := "点此取下" if chosen else "灰契封炉"
+			draw_string(Ui.medium_font(), Vector2(0, 40), notice, HORIZONTAL_ALIGNMENT_CENTER,
+				size.x, Ui.font_size(15), Ui.TEXT)
 
 class SlotCard extends Control:
 	var index = 0
@@ -581,6 +689,8 @@ class SlotCard extends Control:
 		plant_id = id
 		icon = Ui.sprite(id) if id != "" else null
 		tooltip_text = "位置 %d · %s" % [index + 1, "等待草木入组" if id == "" else Content.PLANTS[id].name]
+		if id != "" and not screen._allowed(id):
+			tooltip_text += "\n" + screen._restriction(id) + "点此取下。"
 		queue_redraw()
 
 	func _gui_input(event: InputEvent) -> void:
@@ -600,6 +710,9 @@ class SlotCard extends Control:
 		var text = String(Content.PLANTS[plant_id].name)
 		var text_size = mini(13, int((size.x - 10) / maxi(1, text.length())))
 		draw_string(Ui.body_font(), Vector2(0, size.y - 10), text, HORIZONTAL_ALIGNMENT_CENTER, size.x, text_size, Ui.TEXT)
+		if not screen._allowed(plant_id):
+			draw_rect(rect.grow(-4), Color(0.20, 0.22, 0.23, 0.68))
+			draw_string(Ui.medium_font(), Vector2(0, size.y * 0.56), "点此取下", HORIZONTAL_ALIGNMENT_CENTER, size.x, 12, Ui.TEXT)
 
 
 ## 今夜恶客的一枚头像牌：立绘、名字、阶级色点；首遇的挂「新」，点开进图鉴。

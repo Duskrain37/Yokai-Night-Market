@@ -170,8 +170,9 @@ func _build_week_tabs() -> void:
 	_week_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_ALWAYS
 	_week_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	add_child(_week_scroll)
+	_week_scroll.gui_input.connect(_on_week_scroll_input)
 	var bar := _week_scroll.get_h_scroll_bar()
-	bar.custom_minimum_size.y=10
+	bar.custom_minimum_size.y = 16
 	bar.add_theme_stylebox_override("scroll",Ui.flat(Color("#10262b"),Color("#6c5937"),6,1))
 	bar.add_theme_stylebox_override("grabber",Ui.flat(Color("#907146"),Color("#d1af70"),6,1))
 	bar.add_theme_stylebox_override("grabber_highlight",Ui.flat(Color("#c5a76c"),Ui.GOLD_BRIGHT,6,1))
@@ -179,11 +180,26 @@ func _build_week_tabs() -> void:
 	var row = Ui.hbox(12)
 	_week_scroll.add_child(row)
 	for i in Content.DAYS.size():
-		var button = Ui.button("", 18, 291, 66)
+		var button = Ui.button("", 18, 291, 61)
 		button.pressed.connect(select_day.bind(i + 1))
 		row.add_child(button)
 		_week_buttons.append(button)
 	_ensure_week_visible.call_deferred()
+
+func _on_week_scroll_input(event: InputEvent) -> void:
+	if not event is InputEventMouseButton or not event.pressed:
+		return
+	var direction: float
+	match event.button_index:
+		MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_LEFT:
+			direction = -1.0
+		MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_RIGHT:
+			direction = 1.0
+		_:
+			return
+	var bar := _week_scroll.get_h_scroll_bar()
+	bar.value += direction * bar.page / 16.0 * event.factor
+	_week_scroll.accept_event()
 
 func _ensure_week_visible() -> void:
 	if day>=1 and day<=_week_buttons.size():_week_scroll.ensure_control_visible(_week_buttons[day-1])

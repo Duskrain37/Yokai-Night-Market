@@ -28,5 +28,105 @@
     "actions": 8,
     "frames": 256,
     "visible_rgba_unchanged": true
+  },
+  {
+    "actor": "sky-wick",
+    "source_size": [
+      1840,
+      6304
+    ],
+    "actions": 7,
+    "frames": 224,
+    "visible_rgba_unchanged": true
+  },
+  {
+    "actor": "v054-relay-fx",
+    "source_size": [
+      2560,
+      5056
+    ],
+    "actions": 4,
+    "frames": 128,
+    "visible_rgba_unchanged": true
+  },
+  {
+    "actor": "boss-wind-warden",
+    "source_size": [
+      1688,
+      4200
+    ],
+    "actions": 5,
+    "frames": 160,
+    "visible_rgba_unchanged": true
+  },
+  {
+    "actor": "boss-mask-master",
+    "source_size": [
+      1656,
+      4108
+    ],
+    "actions": 5,
+    "frames": 160,
+    "visible_rgba_unchanged": true
+  },
+  {
+    "actor": "mist-hat",
+    "source_size": [
+      1856,
+      5544
+    ],
+    "actions": 6,
+    "frames": 192,
+    "visible_rgba_unchanged": true
+  },
+  {
+    "actor": "cloud-porter",
+    "source_size": [
+      1968,
+      5904
+    ],
+    "actions": 6,
+    "frames": 192,
+    "visible_rgba_unchanged": true
+  },
+  {
+    "actor": "gong-imp",
+    "source_size": [
+      1760,
+      5304
+    ],
+    "actions": 6,
+    "frames": 192,
+    "visible_rgba_unchanged": true
+  },
+  {
+    "actor": "curtain-effigy",
+    "source_size": [
+      1760,
+      5304
+    ],
+    "actions": 6,
+    "frames": 192,
+    "visible_rgba_unchanged": true
+  },
+  {
+    "actor": "wick-pilgrim",
+    "source_size": [
+      1840,
+      5496
+    ],
+    "actions": 6,
+    "frames": 192,
+    "visible_rgba_unchanged": true
+  },
+  {
+    "actor": "lantern-judge",
+    "source_size": [
+      1760,
+      5304
+    ],
+    "actions": 6,
+    "frames": 192,
+    "visible_rgba_unchanged": true
   }
 ]

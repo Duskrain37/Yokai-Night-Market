@@ -21,7 +21,7 @@ static func result(sim) -> Dictionary:
 	}
 
 
-static func write(records: Dictionary, level_id: int, difficulty: String, report: Dictionary) -> bool:
+static func write(records: Dictionary, level_id: int, difficulty: String, report: Dictionary, formation_sim: Sim = null) -> bool:
 	var cheated := bool(report.get("cheated", false))
 	var bucket := "endless_cheated" if cheated else "endless"
 	var levels: Dictionary = records.get(bucket, {})
@@ -40,12 +40,30 @@ static func write(records: Dictionary, level_id: int, difficulty: String, report
 			"best_nightmare_points": int(report.nightmare_points),
 			"updated_at": int(Time.get_unix_time_from_system()),
 		}, true)
+		if formation_sim != null:
+			row["best_formation"] = _formation(formation_sim)
+		else:
+			row.erase("best_formation")
 	modes[difficulty] = row
 	levels[str(level_id)] = modes
 	records[bucket] = levels
 	if not cheated:
 		_write_summary(records, level_id, difficulty, report)
 	return improved
+
+
+static func _formation(sim: Sim) -> Dictionary:
+	var plants: Array = []
+	for plant in sim.plants:
+		if plant.dead or plant.hp <= 0.0:
+			continue
+		var capstone := 0
+		for path in plant.upgrades:
+			if plant.tier(int(path)) == 3:
+				capstone = int(path)
+				break
+		plants.append([int(plant.col), int(plant.row), String(plant.type), capstone, plant.shell > 0.0])
+	return {"rows": sim.rows, "plants": plants}
 
 
 static func _is_better(report: Dictionary, row: Dictionary) -> bool:

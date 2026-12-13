@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import mmap
+import shutil
 import struct
 from pathlib import Path
 
@@ -170,7 +171,7 @@ def write_candidate(pack, removed, target, extra=None):
         out.write(header[section_field:section_field + 4])
         out.seek(pack.start + 32)
         out.write(struct.pack("<Q", table))
-    target.with_suffix(".tmp").replace(target)
+    _replace_file(target.with_suffix(".tmp"), target)
     with target.open("rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
         candidate = Pack(data)
         assert candidate.entries.keys() == indexed.keys()
@@ -179,6 +180,14 @@ def write_candidate(pack, removed, target, extra=None):
         for path in indexed:
             assert candidate.file(path) == (extra[path] if path in extra else pack.file(path)), path
     return duplicates, len(indexed)
+
+
+def _replace_file(source: Path, destination: Path) -> None:
+    try:
+        source.replace(destination)
+    except OSError:
+        shutil.copyfile(source, destination)
+        source.unlink(missing_ok=True)
 
 
 def main():
@@ -204,7 +213,7 @@ def main():
                   "removed_by_group": {k: sum(pack.entries[p][2] for p in v) for k, v in groups.items()},
                   "identical_payload_reuse": duplicates,
                   "removed_paths": {k: sorted(v) for k, v in groups.items()}}
-    candidate.replace(args.exe)
+    _replace_file(candidate, args.exe)
     args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(f"Package trim: {report['original_bytes']:,} → {report['candidate_bytes']:,} bytes")
 

@@ -91,7 +91,8 @@ func _walk_game() -> void:
 	await _settle()
 	await _click_button(g.screen_node, "翻阅守夜手札" if g.mobile else "翻阅")
 	await _click_button(g.screen_node, "无尽战绩")
-	_check(_has_label(g.screen_node, "全图最高 24 波"), "records tab displays seeded result")
+	_check(_has_label(g.screen_node, "全图最高守到第 24 波"), "records tab displays seeded result")
+	_check(g.screen_node.find_child("BestFormation", true, false) == null, "legacy records still show the textual lineup")
 	await _shot("record-book")
 
 	g.loadout = ["shooter", "lantern", "torch"]
@@ -190,6 +191,17 @@ func _walk_game() -> void:
 	await _settle_transition()
 	await _shot("endless-settlement")
 	if not g.mobile:
+		var positions: Array = entry.best_formation.plants
+		_check(positions.any(func(row): return row[0] == 3 and row[1] == 2 and row[2] == "ultimate-shooter"),
+			"cash out records the real cell of the surviving ultimate plant")
+		g.show_menu()
+		await _settle()
+		await _click_button(g.screen_node, "翻阅")
+		await _click_button(g.screen_node, "无尽战绩")
+		var preview := g.screen_node.find_child("BestFormation", true, false)
+		_check(preview != null and preview._get_tooltip(Vector2(128, 74)) == "万应司命",
+			"record shows the saved position and hover name")
+		await _shot("record-formation")
 		await _training_wish()
 
 

@@ -14,9 +14,7 @@ func _init() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--verify-difficulty="):subset=arg.trim_prefix("--verify-difficulty=")
 	var baseline_path="res://data/qa_campaign_baseline.json"
-	var baseline: Dictionary={}
 	var strategy_sha=FileAccess.get_sha256("res://tools/qa_bot.gd")
-	if FileAccess.file_exists(baseline_path):baseline=JSON.parse_string(FileAccess.get_file_as_string(baseline_path))
 	var rows: Array=[];var all_runs: Array=[];var problems: Array=[];var expected: Dictionary={}
 	for difficulty in ["easy","normal","hard","nightmare"]:
 		if subset!="" and difficulty!=subset:continue
@@ -34,8 +32,6 @@ func _init() -> void:
 			if run.outcome in ["timeout","bot_stalemate"]:problems.append(key+" unresolved "+run.outcome)
 			if run.bot_stalemate>0:problems.append(key+" required bot stalemate recovery")
 			if run.won and not run.pace_ok:problems.append(key+" exceeds independent 1200s pacing ceiling")
-			if not record:
-				problems.append_array(compare_run(baseline,key,current,strategy_sha))
 			print("CAMPAIGN ",JSON.stringify(current))
 			if difficulty!="easy":continue
 			var prefix=level.duplicate(true);prefix.waves=Array(level.waves).slice(0,12)
@@ -47,6 +43,13 @@ func _init() -> void:
 			rows.append({"id":id,"night":_night_name(level),"band":level.band,"map":level.map,"threat":level.threat,"eff":Sim.effective_threat(level),"pressure":roundi(pressure),"regular_pressure":roundi(night_pressure(regular)),"major_waves":Content.wave_groups(level),"regular_window_s":float(regular.waves[-1].t)-float(regular.waves[0].t)+40,"dps":snappedf(dps,.1),"rise":snappedf(rise,.1),"won":run.won,"outcome":run.outcome,"t":snappedf(sim.time,.1),"kills":sim.kills,"waves":sim.wave_index,"sun":sim.sun,"plants":sim.plants.size(),"mowers":sim.mowers.filter(func(m):return m.ready).size()})
 	if not rows.is_empty():_check_week_opener(rows,problems)
 	if subset=="":write_csv(rows)
+	if not record:
+		var baseline: Dictionary = {}
+		if FileAccess.file_exists(baseline_path):
+			baseline = JSON.parse_string(FileAccess.get_file_as_string(baseline_path))
+		for current: Dictionary in all_runs:
+			var key := "%s:%d" % [current.difficulty, current.id]
+			problems.append_array(compare_run(baseline, key, current, strategy_sha))
 	var payload={"comparison":"first four major waves, equal 238s; boss HP excluded; 100 seeded full runs, outcomes are bot-specific","strategy":QaBot.STRATEGY_VERSION,"rows":rows,"runs":all_runs,"problems":problems}
 	var output=FileAccess.open("res://qa/curve-v040.json" if subset=="" else "res://qa/curve-verify-%s.json" % subset,FileAccess.WRITE);output.store_string(JSON.stringify(payload,"  "));output.close()
 	if record and problems.is_empty() and not "--report-only" in OS.get_cmdline_user_args():

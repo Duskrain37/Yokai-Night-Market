@@ -93,10 +93,18 @@ func _stage_prep() -> void:
 	var launch=_all_buttons(screen).filter(func(b):return b.text=="开战")
 	check("备战","水路备战开战按钮完整处于画面内",launch.size()==1 and launch[0].get_global_rect().end.y<=Geo.VIEW.y)
 	check("备战", "暗河第一夜提示水路布阵",
-		_has_text(_label_texts(screen), "先铺夜莲"))
-	check("备战", "开战前能看到本周特色",
-		_has_text(_label_texts(screen), "本周特色")
-		and _has_text(_label_texts(screen), "第二行和第四行是水路"))
+		_has_text(_label_texts(screen), "水面要先放夜莲")
+		and _has_text(_label_texts(screen), "夜莲能给草木垫出落脚处"))
+	var guide_buttons := _all_buttons(screen).filter(func(button): return button.text == "地图规则")
+	check("备战", "开战前可以打开地图规则", guide_buttons.size() == 1)
+	if guide_buttons.size() == 1:
+		guide_buttons[0].pressed.emit()
+		var guide = screen.get_node_or_null("ChapterGuide")
+		check("备战", "地图规则说明暗河水路和夜莲", guide != null and guide.is_visible_in_tree()
+			and _has_text(_label_texts(guide), "第二行和第四行是水路")
+			and _has_text(_label_texts(guide), "先铺夜莲"))
+		if guide != null:
+			guide._acknowledge()
 	check("备战", "备战默认带上十张卡", Array(game.prep["selected"]).size() == 10,
 		"cards=%d" % Array(game.prep["selected"]).size())
 	screen.toggle_plant("cat")
